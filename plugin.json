@@ -10,7 +10,7 @@
       "fan",
       "root"
     ],
-    "description": "Fan speed presets for SteamOS handhelds (Steam Deck, GPD and more).",
+    "description": "Fan speed presets and battery charge limit for SteamOS handhelds (Steam Deck, GPD and more).",
     "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
   }
 }

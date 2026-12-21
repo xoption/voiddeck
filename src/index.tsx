@@ -28,6 +28,16 @@ type Status = {
   };
   safety_trips: number;
   last_safety: string | null;
+  battery: {
+    supported: boolean;
+    name: string | null;
+    limit: number | null;
+    current_limit: number | null;
+    status: string | null;
+    capacity: number | null;
+    error: string | null;
+    diagnostics: string[];
+  };
 };
 
 const MODE_NAMES: Record<number, string> = { 0: "full speed", 1: "manual", 2: "auto" };
@@ -38,6 +48,9 @@ const fmtDuration = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${m
 
 const getStatus = callable<[], Status>("get_status");
 const setFanPreset = callable<[preset: string], boolean>("set_fan_preset");
+const setChargeLimit = callable<[limit: number], boolean>("set_charge_limit");
+
+const CHARGE_LIMITS = [60, 70, 80, 90, 100];
 
 const PRESETS: { id: string; label: string }[] = [
   { id: "silent", label: "1 · Silent" },
@@ -48,7 +61,7 @@ const PRESETS: { id: string; label: string }[] = [
   { id: "auto", label: "Auto" },
 ];
 
-type SectionId = "fan" | "sensors" | "about";
+type SectionId = "fan" | "sensors" | "battery" | "about";
 
 function CollapsibleSection(props: { title: string; open: boolean; onToggle: () => void; children: ReactNode }) {
   return (
@@ -79,7 +92,7 @@ function CollapsibleSection(props: { title: string; open: boolean; onToggle: () 
 
 function Content() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [open, setOpen] = useState<Record<SectionId, boolean>>({ fan: true, sensors: false, about: false });
+  const [open, setOpen] = useState<Record<SectionId, boolean>>({ fan: true, sensors: false, battery: false, about: false });
   const toggle = (id: SectionId) => () => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
   useEffect(() => {
@@ -93,6 +106,13 @@ function Content() {
     if (await setFanPreset(id)) setStatus((s) => (s ? { ...s, fan_preset: id } : s));
     else toaster.toast({ title: "voiddeck", body: "Couldn't change fan speed" });
   };
+
+  const pickChargeLimit = async (limit: number) => {
+    if (await setChargeLimit(limit)) setStatus(await getStatus());
+    else toaster.toast({ title: "voiddeck", body: "Couldn't change the charge limit" });
+  };
+
+  const battery = status?.battery;
 
   return (
     <>
@@ -157,6 +177,49 @@ function Content() {
               {`~${fmtDuration(status.sensors.battery_time_min)}`}
             </Field>
           </PanelSectionRow>
+        )}
+      </CollapsibleSection>
+
+      <CollapsibleSection title="Battery Management" open={open.battery} onToggle={toggle("battery")}>
+        {battery && !battery.supported ? (
+          <PanelSectionRow>
+            <Field
+              label="Charge limit isn't available on this device"
+              description={`No battery exposes charge_control_end_threshold. You can still set it in the BIOS (Battery Full Charge Settings). Found: ${battery.diagnostics.join("; ") || "no battery"}`}
+              focusable={true}
+            />
+          </PanelSectionRow>
+        ) : (
+          <>
+            <PanelSectionRow>
+              <Field
+                label="Current limit"
+                description={battery?.limit == null ? "Not set by voiddeck (using the BIOS/EC setting)" : undefined}
+                focusable={false}
+              >
+                {fmt(battery?.current_limit, "%")}
+              </Field>
+            </PanelSectionRow>
+            {battery?.capacity != null && (
+              <PanelSectionRow>
+                <Field label="Battery" focusable={false}>
+                  {`${battery.capacity}%${battery.status ? ` · ${battery.status}` : ""}`}
+                </Field>
+              </PanelSectionRow>
+            )}
+            {CHARGE_LIMITS.map((l) => (
+              <PanelSectionRow key={l}>
+                <ButtonItem layout="below" onClick={() => pickChargeLimit(l)}>
+                  {battery?.limit === l ? `✓ Stop at ${l}%` : `Stop at ${l}%`}
+                </ButtonItem>
+              </PanelSectionRow>
+            ))}
+            {battery?.error && (
+              <PanelSectionRow>
+                <Field label="Charge limit error" description={battery.error} focusable={true} />
+              </PanelSectionRow>
+            )}
+          </>
         )}
       </CollapsibleSection>
 

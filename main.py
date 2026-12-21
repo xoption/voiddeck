@@ -190,6 +190,41 @@ def read_battery_energy_wh():
 
 BATTERY_AVG_WINDOW = 30  # samples x ENFORCE_INTERVAL_S = ~60 s average
 
+# ---------------------------------------------------------------------------
+# Battery charge limit
+#
+# Uses the kernel's standard power_supply attribute charge_control_end_threshold.
+# steamos-manager has no BatteryChargeLimit1 backend for the GPD Win 5's EC, so we
+# write the attribute ourselves. It only exists when a kernel driver exposes it
+# for the battery's EC; we never poke raw EC registers.
+# The values match the Win 5 BIOS "Battery Full Charge Settings" options.
+# ---------------------------------------------------------------------------
+
+CHARGE_LIMITS = (60, 70, 80, 90, 100)
+CHARGE_END_ATTR = "charge_control_end_threshold"
+CHARGE_CHECK_TICKS = 15  # re-check every ~30 s, e.g. after resume from sleep
+
+
+def find_charge_limit_battery():
+    """Return the power_supply dir of a battery with a writable end threshold, or None."""
+    for b in sorted(glob.glob(os.path.join(POWER_SUPPLY_ROOT, "*"))):
+        if _read(os.path.join(b, "type")) != "Battery":
+            continue
+        if os.path.exists(os.path.join(b, CHARGE_END_ATTR)):
+            return b
+    return None
+
+
+def battery_diagnostics():
+    """Battery names and their charge-related attributes, for the unsupported message."""
+    out = []
+    for b in sorted(glob.glob(os.path.join(POWER_SUPPLY_ROOT, "*"))):
+        if _read(os.path.join(b, "type")) != "Battery":
+            continue
+        attrs = sorted(a for a in os.listdir(b) if a.startswith("charge_"))
+        out.append(f"{os.path.basename(b)}: {', '.join(attrs) or 'no charge_* attributes'}")
+    return out
+
 
 def read_sensors():
     gpu = _hwmon_by_name("amdgpu")
@@ -234,6 +269,10 @@ class Plugin:
     overwrites = 0
     last_overwrite = None
     _task = None
+    _ticks = 0
+    charge_limit = None  # None = leave the EC/BIOS setting alone
+    battery = None
+    charge_error = None
 
     # ---------- settings ----------
     def _settings_path(self):
@@ -245,6 +284,8 @@ class Plugin:
                 s = json.load(f)
             if s.get("fan_preset") in FAN_PRESETS:
                 self.fan_preset = s["fan_preset"]
+            if s.get("charge_limit") in CHARGE_LIMITS:
+                self.charge_limit = s["charge_limit"]
         except Exception as e:  # noqa: BLE001 - settings must never block fan control
             if not isinstance(e, FileNotFoundError):
                 decky.logger.warning(f"loading settings failed: {e}")
@@ -253,7 +294,7 @@ class Plugin:
         try:
             os.makedirs(decky.DECKY_PLUGIN_SETTINGS_DIR, exist_ok=True)
             with open(self._settings_path(), "w") as f:
-                json.dump({"fan_preset": self.fan_preset}, f)
+                json.dump({"fan_preset": self.fan_preset, "charge_limit": self.charge_limit}, f)
         except Exception as e:  # noqa: BLE001
             decky.logger.warning(f"saving settings failed: {e}")
 
@@ -340,6 +381,9 @@ class Plugin:
                 self._sample_battery()
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"battery sample error: {e}")
+            if self._ticks % CHARGE_CHECK_TICKS == 0:
+                self._apply_charge_limit()
+            self._ticks += 1
             try:
                 if self.fan_preset != "auto":
                     temp, sensor = read_hottest()
@@ -367,6 +411,35 @@ class Plugin:
         self._apply_fan()
         return True
 
+    # ---------- battery charge limit ----------
+    def _read_charge_limit(self):
+        return _read_int(os.path.join(self.battery, CHARGE_END_ATTR)) if self.battery else None
+
+    def _apply_charge_limit(self):
+        """Write the saved limit if it differs (some firmware resets it on boot or resume)."""
+        if not self.battery or self.charge_limit is None:
+            return
+        if self._read_charge_limit() == self.charge_limit:
+            self.charge_error = None
+            return
+        try:
+            _write(os.path.join(self.battery, CHARGE_END_ATTR), self.charge_limit)
+            self.charge_error = None
+            decky.logger.info(f"charge limit set to {self.charge_limit}% on {self.battery}")
+        except Exception as e:  # noqa: BLE001
+            msg = f"{self.charge_limit}%: {type(e).__name__}: {e}"
+            if msg != self.charge_error:
+                decky.logger.error(f"setting charge limit {msg}")
+            self.charge_error = msg
+
+    async def set_charge_limit(self, limit: int) -> bool:
+        if limit not in CHARGE_LIMITS or not self.battery:
+            return False
+        self.charge_limit = limit
+        self._save()
+        self._apply_charge_limit()
+        return self.charge_error is None
+
     async def get_status(self) -> dict:
         rpm = _read_int(self.rpm_path) if self.rpm_path else None
         temp, _ = read_temps()
@@ -388,16 +461,28 @@ class Plugin:
             "raw_pwm": _read_int(os.path.join(self.hwmon, "pwm1")) if self.kind == "pwm" else None,
             "hwmon_path": self.hwmon,
             "hwmon_names": [(_read(os.path.join(d, "name")) or "?") for d in hwmon_dirs()],
+            "battery": {
+                "supported": self.battery is not None,
+                "name": os.path.basename(self.battery) if self.battery else None,
+                "limit": self.charge_limit,
+                "current_limit": self._read_charge_limit(),
+                "status": _read(os.path.join(self.battery, "status")) if self.battery else None,
+                "capacity": _read_int(os.path.join(self.battery, "capacity")) if self.battery else None,
+                "error": self.charge_error,
+                "diagnostics": [] if self.battery else battery_diagnostics(),
+            },
         }
 
     # ---------- lifecycle ----------
     async def _main(self):
         self.kind, self.hwmon, self.driver = find_fan()
         self.rpm_path = find_rpm_sensor(self.hwmon)
+        self.battery = find_charge_limit_battery()
         decky.logger.info(f"voiddeck {decky.DECKY_PLUGIN_VERSION}: fan driver={self.driver} kind={self.kind} "
-                          f"path={self.hwmon} rpm={self.rpm_path}")
+                          f"path={self.hwmon} rpm={self.rpm_path} charge_limit_battery={self.battery}")
         self._load()
         self._apply_fan()
+        self._apply_charge_limit()
         self._task = asyncio.get_event_loop().create_task(self._enforce_loop())
 
     async def _unload(self):

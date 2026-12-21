@@ -11,7 +11,7 @@ A Decky Loader plugin with fan speed presets for SteamOS handhelds.
 ## Fan
 Six presets: **Silent** (10%), **25%**, **50%**, **75%**, **100%** of max fan speed, and **Auto** (the device's own temperature-based control).
 
-The panel has three collapsible sections: **Fan** (open by default), **Sensors** and **About**. Tap a section header to open or close it.
+The panel has four collapsible sections: **Fan** (open by default), **Sensors**, **Battery Management** and **About**. Tap a section header to open or close it.
 
 Supported fan drivers:
 - **GPD** (Win 5, Win 4, Win Mini, Win Max 2, Duo, Pocket 4) through the kernel's `gpd-fan` driver, plus other handhelds whose fan driver uses the standard hwmon `pwm1` / `pwm1_enable` interface.
@@ -26,6 +26,13 @@ How it behaves:
 
 ## Sensors
 Shows fan speed (RPM), CPU temperature (`k10temp` Tctl), GPU temperature (`amdgpu` edge), SSD temperature (`nvme` Composite, when present), APU power, and, while unplugged, battery draw and estimated battery time left (remaining energy divided by the average draw over the last minute).
+
+## Battery Management
+Sets the battery charge limit: **60%**, **70%**, **80%**, **90%** or **100%** (the same options as the GPD Win 5 BIOS *Battery Full Charge Settings*). steamos-manager has no `BatteryChargeLimit1` support for the Win 5's embedded controller, so voiddeck writes the kernel's standard `charge_control_end_threshold` attribute on the battery directly.
+
+- The limit only appears if a kernel driver exposes `charge_control_end_threshold` for the battery. voiddeck never writes raw EC registers. If the attribute is missing, the section says so and lists the battery's `charge_*` attributes. Include that list when reporting a device. The BIOS setting still works either way.
+- The chosen limit is saved and re-applied at startup and every 30 s, in case the firmware resets it after a reboot or sleep.
+- Until you pick a limit, voiddeck leaves the existing BIOS/EC setting alone. Unloading the plugin does not change the limit.
 
 Values are constants at the top of `main.py` (`FAN_PRESETS`, `SAFETY_TEMP_C`).
 
