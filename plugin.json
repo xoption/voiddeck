@@ -1,11 +1,16 @@
 {
   "name": "voiddeck",
   "author": "voiddeck",
-  "flags": ["root"],
+  "flags": [
+    "root"
+  ],
   "api_version": 1,
   "publish": {
-    "tags": ["fan", "lossless-scaling", "root"],
-    "description": "Fan speed presets and a Lossless Scaling (lsfg-vk) toggle.",
+    "tags": [
+      "fan",
+      "root"
+    ],
+    "description": "Fan speed presets for SteamOS handhelds (Steam Deck, GPD and more).",
     "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
   }
 }

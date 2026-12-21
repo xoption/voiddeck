@@ -1,27 +1,20 @@
-import {
-  ButtonItem,
-  Field,
-  PanelSection,
-  PanelSectionRow,
-  ToggleField,
-  staticClasses,
-} from "@decky/ui";
+import { ButtonItem, Field, PanelSection, PanelSectionRow, staticClasses } from "@decky/ui";
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { useEffect, useState } from "react";
 import { FaFan } from "react-icons/fa";
 
 type Status = {
   fan_supported: boolean;
+  fan_driver: string | null;
   fan_preset: string;
   fan_rpm: number | null;
   temp_c: number | null;
-  lsfg_installed: boolean;
-  lsfg_enabled: boolean;
+  version: string;
+  hwmon_names: string[];
 };
 
 const getStatus = callable<[], Status>("get_status");
 const setFanPreset = callable<[preset: string], boolean>("set_fan_preset");
-const setLossless = callable<[enabled: boolean], boolean>("set_lossless");
 
 const PRESETS: { id: string; label: string }[] = [
   { id: "silent", label: "1 · Silent" },
@@ -35,9 +28,8 @@ const PRESETS: { id: string; label: string }[] = [
 function Content() {
   const [status, setStatus] = useState<Status | null>(null);
 
-  const refresh = async () => setStatus(await getStatus());
-
   useEffect(() => {
+    const refresh = async () => setStatus(await getStatus());
     refresh();
     const t = setInterval(refresh, 2000);
     return () => clearInterval(t);
@@ -48,51 +40,54 @@ function Content() {
     else toaster.toast({ title: "voiddeck", body: "Couldn't change fan speed" });
   };
 
-  const toggleLossless = async (on: boolean) => {
-    if (await setLossless(on)) setStatus((s) => (s ? { ...s, lsfg_enabled: on } : s));
-    else toaster.toast({ title: "voiddeck", body: "Couldn't update lsfg-vk config" });
-  };
-
   return (
     <>
+      <PanelSection title="Status">
+        <PanelSectionRow>
+          <Field label="Fan speed" focusable={false}>
+            {status?.fan_rpm != null ? `${status.fan_rpm} RPM` : "–"}
+          </Field>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <Field label="Temperature" focusable={false}>
+            {status?.temp_c != null ? `${status.temp_c} °C` : "–"}
+          </Field>
+        </PanelSectionRow>
+      </PanelSection>
+
       <PanelSection title="Fan">
         {status && !status.fan_supported ? (
           <PanelSectionRow>
-            <Field label="Fan control isn't available on this device" />
+            <Field
+              label="Fan control isn't available on this device"
+              description={`Sensors found: ${status.hwmon_names.join(", ") || "none"}`}
+              focusable={true}
+            />
           </PanelSectionRow>
         ) : (
-          <>
-            <PanelSectionRow>
-              <Field label="Fan" focusable={false}>
-                {status?.fan_rpm != null ? `${status.fan_rpm} RPM` : "–"}
-                {status?.temp_c != null ? ` · ${status.temp_c}°C` : ""}
-              </Field>
+          PRESETS.map((p) => (
+            <PanelSectionRow key={p.id}>
+              <ButtonItem layout="below" onClick={() => pickPreset(p.id)}>
+                {status?.fan_preset === p.id ? `✓ ${p.label}` : p.label}
+              </ButtonItem>
             </PanelSectionRow>
-            {PRESETS.map((p) => (
-              <PanelSectionRow key={p.id}>
-                <ButtonItem layout="below" onClick={() => pickPreset(p.id)}>
-                  {status?.fan_preset === p.id ? `✓ ${p.label}` : p.label}
-                </ButtonItem>
-              </PanelSectionRow>
-            ))}
-          </>
+          ))
         )}
       </PanelSection>
 
-      <PanelSection title="Lossless Scaling">
+      <PanelSection title="About">
         <PanelSectionRow>
-          <ToggleField
-            label="Lossless Scaling"
-            description={
-              status && !status.lsfg_installed
-                ? "lsfg-vk is not installed"
-                : "Games need launch option: LSFGVK_PROFILE=voiddeck LSFG_PROCESS=voiddeck %command%"
-            }
-            checked={status?.lsfg_enabled ?? false}
-            disabled={!status?.lsfg_installed}
-            onChange={toggleLossless}
-          />
+          <Field label="Version" focusable={false}>
+            {status?.version ? `v${status.version}` : "–"}
+          </Field>
         </PanelSectionRow>
+        {status?.fan_driver && (
+          <PanelSectionRow>
+            <Field label="Fan driver" focusable={false}>
+              {status.fan_driver}
+            </Field>
+          </PanelSectionRow>
+        )}
       </PanelSection>
     </>
   );

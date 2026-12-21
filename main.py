@@ -2,24 +2,17 @@ import asyncio
 import glob
 import json
 import os
-import pwd
-import re
 import subprocess
 
 import decky
 
 # ---------------------------------------------------------------------------
-# Fan control
+# Presets
 # ---------------------------------------------------------------------------
 
-VALVE_FAN_SERVICE = "jupiter-fan-control.service"
-HWMON_NAMES = ("steamdeck_hwmon", "jupiter")
-DEFAULT_MAX_RPM = 7000
-SILENT_RPM = 1200  # lowest preset; raise this if your fan stalls at this speed
-
-# Preset id -> fraction of max RPM. "silent" uses SILENT_RPM, "auto" hands control back to SteamOS.
+# Preset id -> fraction of max fan speed. "auto" hands control back to the firmware/OS.
 FAN_PRESETS = {
-    "silent": None,
+    "silent": 0.10,  # lowest speed; raise this if your fan stalls
     "25": 0.25,
     "50": 0.50,
     "75": 0.75,
@@ -27,21 +20,27 @@ FAN_PRESETS = {
     "auto": None,
 }
 
-# If any CPU/GPU temperature reaches this while a manual preset is active,
-# switch back to Auto so the Deck can't cook itself on the Silent preset.
+# If any CPU/GPU temperature reaches this on a manual preset, switch back to Auto.
 SAFETY_TEMP_C = 90.0
 ENFORCE_INTERVAL_S = 2.0
 
 # ---------------------------------------------------------------------------
-# Lossless Scaling (lsfg-vk)
+# Fan drivers
+#
+#  * "pwm":       standard hwmon PWM interface (pwm1 0-255 + pwm1_enable 1=manual 2=auto).
+#                 Used by the kernel's gpd-fan driver (GPD Win 5, Win 4, Win Mini, ...) and
+#                 other handheld EC drivers (OneXPlayer, AYANEO, ...).
+#  * "steamdeck": Steam Deck's fan1_target RPM interface + Valve's jupiter-fan-control service.
 # ---------------------------------------------------------------------------
 
-# Games opt in with the launch option:  LSFGVK_PROFILE=voiddeck LSFG_PROCESS=voiddeck %command%
-# (LSFGVK_PROFILE is lsfg-vk v2, LSFG_PROCESS is v1; setting both works with either version.)
-LSFG_PROFILE = "voiddeck"
-LSFG_MULTIPLIER = 2
-BLOCK_START = "# >>> voiddeck managed block (do not edit) >>>"
-BLOCK_END = "# <<< voiddeck managed block <<<"
+STEAMDECK_NAMES = ("steamdeck_hwmon", "jupiter")
+PREFERRED_PWM_NAMES = ("gpdfan", "oxpec", "oxp_sensors", "ayaneo_ec", "ayaneo-ec", "asus_custom_fan_curve")
+IGNORED_PWM_NAMES = ("amdgpu", "nvme")  # amdgpu pwm1 is a dGPU fan, not the system fan
+VALVE_FAN_SERVICE = "jupiter-fan-control.service"
+STEAMDECK_MAX_RPM = 7000
+
+HWMON_ROOT = "/sys/class/hwmon"
+TEMP_SENSOR_NAMES = ("k10temp", "amdgpu", "acpitz", "zenpower")
 
 
 def _read(path):
@@ -52,31 +51,72 @@ def _read(path):
         return None
 
 
+def _read_int(path):
+    v = _read(path)
+    try:
+        return int(v) if v is not None else None
+    except ValueError:
+        return None
+
+
 def _write(path, value):
     with open(path, "w") as f:
         f.write(str(value))
 
 
-def find_fan_hwmon():
-    for d in glob.glob("/sys/class/hwmon/hwmon*"):
-        if _read(os.path.join(d, "name")) in HWMON_NAMES and os.path.exists(os.path.join(d, "fan1_target")):
-            return d
+def hwmon_dirs():
+    return sorted(glob.glob(os.path.join(HWMON_ROOT, "hwmon*")), key=lambda d: int(d.rsplit("hwmon", 1)[1] or 0))
+
+
+def find_fan():
+    """Return (kind, hwmon_dir, driver_name) for a controllable fan, or (None, None, None)."""
+    dirs = [(d, _read(os.path.join(d, "name")) or "") for d in hwmon_dirs()]
+    for d, name in dirs:
+        if name in STEAMDECK_NAMES and os.path.exists(os.path.join(d, "fan1_target")):
+            return "steamdeck", d, name
+    pwm = [(d, n) for d, n in dirs
+           if n not in IGNORED_PWM_NAMES
+           and os.path.exists(os.path.join(d, "pwm1"))
+           and os.path.exists(os.path.join(d, "pwm1_enable"))]
+    pwm.sort(key=lambda x: x[1] not in PREFERRED_PWM_NAMES)
+    if pwm:
+        return "pwm", pwm[0][0], pwm[0][1]
+    return None, None, None
+
+
+def find_rpm_sensor(preferred_dir):
+    """fan1_input of the controlled fan, else any non-GPU fan sensor (read-only)."""
+    if preferred_dir and os.path.exists(os.path.join(preferred_dir, "fan1_input")):
+        return os.path.join(preferred_dir, "fan1_input")
+    for d in hwmon_dirs():
+        if (_read(os.path.join(d, "name")) or "") in IGNORED_PWM_NAMES:
+            continue
+        p = os.path.join(d, "fan1_input")
+        if os.path.exists(p):
+            return p
     return None
 
 
-def read_max_temp():
-    temps = []
-    for d in glob.glob("/sys/class/hwmon/hwmon*"):
-        if _read(os.path.join(d, "name")) in ("k10temp", "amdgpu", "acpitz"):
-            for t in glob.glob(os.path.join(d, "temp*_input")):
-                v = _read(t)
-                if v and v.lstrip("-").isdigit():
-                    temps.append(int(v) / 1000.0)
-    if not temps:
-        v = _read("/sys/class/thermal/thermal_zone0/temp")
-        if v and v.isdigit():
-            temps.append(int(v) / 1000.0)
-    return max(temps) if temps else None
+def read_temps():
+    """Return (display_temp, max_temp) in °C. Display prefers the CPU (k10temp Tctl)."""
+    cpu, all_temps = None, []
+    for d in hwmon_dirs():
+        name = _read(os.path.join(d, "name"))
+        if name not in TEMP_SENSOR_NAMES:
+            continue
+        for t in glob.glob(os.path.join(d, "temp*_input")):
+            v = _read_int(t)
+            if v is not None and 0 < v < 150000:
+                all_temps.append(v / 1000.0)
+                if name in ("k10temp", "zenpower") and cpu is None:
+                    cpu = v / 1000.0
+    if not all_temps:
+        v = _read_int("/sys/class/thermal/thermal_zone0/temp")
+        if v:
+            all_temps.append(v / 1000.0)
+    if not all_temps:
+        return None, None
+    return (cpu if cpu is not None else max(all_temps)), max(all_temps)
 
 
 def systemctl(action, unit):
@@ -92,53 +132,12 @@ def service_active():
     return r is not None and r.stdout.strip() == "active"
 
 
-def user_home():
-    return decky.DECKY_USER_HOME
-
-
-def lsfg_conf_path():
-    return os.path.join(user_home(), ".config", "lsfg-vk", "conf.toml")
-
-
-def lsfg_installed():
-    dirs = [
-        os.path.join(user_home(), ".local", "share", "vulkan", "implicit_layer.d"),
-        "/usr/share/vulkan/implicit_layer.d",
-        "/etc/vulkan/implicit_layer.d",
-    ]
-    for d in dirs:
-        for f in glob.glob(os.path.join(d, "*.json")):
-            name = os.path.basename(f).lower()
-            if "lsfg" in name or "ls_frame_generation" in name:
-                return True
-    return os.path.exists(os.path.join(user_home(), ".local", "bin", "lsfg-vk-cli"))
-
-
-def lsfg_conf_version(text):
-    m = re.search(r"^\s*version\s*=\s*(\d+)", text, re.M)
-    return int(m.group(1)) if m else 2
-
-
-def chown_to_user(path):
-    try:
-        pw = pwd.getpwnam(decky.DECKY_USER)
-        os.chown(path, pw.pw_uid, pw.pw_gid)
-    except Exception as e:  # noqa: BLE001
-        decky.logger.warning(f"chown {path} failed: {e}")
-
-
-def strip_block(text):
-    if BLOCK_START not in text:
-        return text
-    before, rest = text.split(BLOCK_START, 1)
-    after = rest.split(BLOCK_END, 1)[1] if BLOCK_END in rest else ""
-    return before.rstrip() + "\n" + after.lstrip("\n")
-
-
 class Plugin:
     fan_preset = "auto"
-    lsfg_enabled = False
+    kind = None
     hwmon = None
+    driver = None
+    rpm_path = None
     _task = None
 
     # ---------- settings ----------
@@ -160,41 +159,48 @@ class Plugin:
             json.dump({"fan_preset": self.fan_preset}, f)
 
     # ---------- fan ----------
-    def _max_rpm(self):
-        v = _read(os.path.join(self.hwmon, "fan1_max")) if self.hwmon else None
-        return int(v) if v and v.isdigit() and int(v) > 0 else DEFAULT_MAX_RPM
-
-    def _target_rpm(self, preset):
-        if preset == "silent":
-            return SILENT_RPM
-        return int(self._max_rpm() * FAN_PRESETS[preset])
-
-    def _apply_fan(self):
+    def _apply_fan(self, preset=None):
+        preset = preset or self.fan_preset
         if not self.hwmon:
             return
-        if self.fan_preset == "auto":
-            try:
-                _write(os.path.join(self.hwmon, "recalculate"), 0)
-            except OSError:
-                pass
+        try:
+            if self.kind == "pwm":
+                self._apply_pwm(preset)
+            elif self.kind == "steamdeck":
+                self._apply_steamdeck(preset)
+        except OSError as e:
+            decky.logger.error(f"applying fan preset {preset} failed: {e}")
+
+    def _apply_pwm(self, preset):
+        enable = os.path.join(self.hwmon, "pwm1_enable")
+        if preset == "auto":
+            if _read_int(enable) != 2:
+                _write(enable, 2)
+            return
+        # Only switch mode when needed: gpd-fan resets the speed to 100% on every switch to manual.
+        if _read_int(enable) != 1:
+            _write(enable, 1)
+        _write(os.path.join(self.hwmon, "pwm1"), max(1, round(255 * FAN_PRESETS[preset])))
+
+    def _apply_steamdeck(self, preset):
+        recalc = os.path.join(self.hwmon, "recalculate")
+        if preset == "auto":
+            if os.path.exists(recalc):
+                _write(recalc, 0)
             if not service_active():
                 systemctl("start", VALVE_FAN_SERVICE)
             return
         if service_active():
             systemctl("stop", VALVE_FAN_SERVICE)
-        try:
-            recalc = os.path.join(self.hwmon, "recalculate")
-            if os.path.exists(recalc):
-                _write(recalc, 1)
-            _write(os.path.join(self.hwmon, "fan1_target"), self._target_rpm(self.fan_preset))
-        except OSError as e:
-            decky.logger.error(f"writing fan target failed: {e}")
+        if os.path.exists(recalc):
+            _write(recalc, 1)
+        _write(os.path.join(self.hwmon, "fan1_target"), int(STEAMDECK_MAX_RPM * FAN_PRESETS[preset]))
 
     async def _enforce_loop(self):
         while True:
             try:
                 if self.fan_preset != "auto":
-                    temp = read_max_temp()
+                    _, temp = read_temps()
                     if temp is not None and temp >= SAFETY_TEMP_C:
                         decky.logger.warning(f"{temp:.0f}C reached on preset {self.fan_preset}; switching to Auto")
                         self.fan_preset = "auto"
@@ -202,7 +208,7 @@ class Plugin:
                         self._apply_fan()
                         await decky.emit("fan_safety", round(temp))
                     else:
-                        self._apply_fan()  # SteamOS/EC can take control back; keep reasserting
+                        self._apply_fan()  # firmware or other tools can take control back; reassert
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"fan loop error: {e}")
             await asyncio.sleep(ENFORCE_INTERVAL_S)
@@ -216,68 +222,24 @@ class Plugin:
         return True
 
     async def get_status(self) -> dict:
-        rpm = _read(os.path.join(self.hwmon, "fan1_input")) if self.hwmon else None
-        temp = read_max_temp()
+        rpm = _read_int(self.rpm_path) if self.rpm_path else None
+        temp, _ = read_temps()
         return {
             "fan_supported": self.hwmon is not None,
+            "fan_driver": self.driver,
             "fan_preset": self.fan_preset,
-            "fan_rpm": int(rpm) if rpm and rpm.isdigit() else None,
+            "fan_rpm": rpm,
             "temp_c": round(temp) if temp is not None else None,
-            "lsfg_installed": lsfg_installed(),
-            "lsfg_enabled": self._lsfg_read_enabled(),
+            "version": decky.DECKY_PLUGIN_VERSION,
+            "hwmon_names": [(_read(os.path.join(d, "name")) or "?") for d in hwmon_dirs()],
         }
-
-    # ---------- lossless scaling ----------
-    def _lsfg_read_enabled(self):
-        text = _read(lsfg_conf_path()) or ""
-        if BLOCK_START not in text:
-            return False
-        block = text.split(BLOCK_START, 1)[1].split(BLOCK_END, 1)[0]
-        return f"multiplier = {LSFG_MULTIPLIER}" in block
-
-    async def set_lossless(self, enabled: bool) -> bool:
-        path = lsfg_conf_path()
-        try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            chown_to_user(os.path.dirname(path))
-            text = _read(path) or ""
-            if not text.strip():
-                text = "version = 2\n\n[global]\n"
-            version = lsfg_conf_version(text)
-            text = strip_block(text).rstrip() + "\n\n"
-            # multiplier 1 = no generated frames, i.e. off. In v2 the multiplier hot-reloads,
-            # so the toggle also works while a game is running.
-            mult = LSFG_MULTIPLIER if enabled else 1
-            if version >= 2:
-                body = (
-                    "[[profile]]\n"
-                    f'name = "{LSFG_PROFILE}"\n'
-                    f"multiplier = {mult}\n"
-                    "flow_scale = 1.0\n"
-                    "performance_mode = true\n"
-                )
-            else:
-                body = (
-                    "[[game]]\n"
-                    f'exe = "{LSFG_PROFILE}"\n'
-                    f"multiplier = {mult}\n"
-                    "flow_scale = 1.0\n"
-                    "performance_mode = true\n"
-                    "hdr_mode = false\n"
-                )
-            text += f"{BLOCK_START}\n{body}{BLOCK_END}\n"
-            with open(path, "w") as f:
-                f.write(text)
-            chown_to_user(path)
-            return True
-        except OSError as e:
-            decky.logger.error(f"writing {path} failed: {e}")
-            return False
 
     # ---------- lifecycle ----------
     async def _main(self):
-        self.hwmon = find_fan_hwmon()
-        decky.logger.info(f"voiddeck loaded; fan hwmon: {self.hwmon}")
+        self.kind, self.hwmon, self.driver = find_fan()
+        self.rpm_path = find_rpm_sensor(self.hwmon)
+        decky.logger.info(f"voiddeck {decky.DECKY_PLUGIN_VERSION}: fan driver={self.driver} kind={self.kind} "
+                          f"path={self.hwmon} rpm={self.rpm_path}")
         self._load()
         self._apply_fan()
         self._task = asyncio.get_event_loop().create_task(self._enforce_loop())
@@ -285,18 +247,9 @@ class Plugin:
     async def _unload(self):
         if self._task:
             self._task.cancel()
-        # Never leave the fan pinned when the plugin isn't running to watch temps.
-        saved = self.fan_preset
-        self.fan_preset = "auto"
-        self._apply_fan()
-        self.fan_preset = saved
+        # Never leave the fan pinned while the plugin isn't running to watch temps.
+        self._apply_fan("auto")
         decky.logger.info("voiddeck unloaded; fan returned to Auto")
 
     async def _uninstall(self):
-        self.fan_preset = "auto"
-        self._apply_fan()
-        path = lsfg_conf_path()
-        text = _read(path)
-        if text and BLOCK_START in text:
-            with open(path, "w") as f:
-                f.write(strip_block(text))
+        self._apply_fan("auto")

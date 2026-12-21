@@ -9,22 +9,22 @@
 A Decky Loader plugin for the Steam Deck with two sections:
 
 ## Fan
-Six presets: **Silent** (1200 RPM), **25%**, **50%**, **75%**, **100%** of max fan speed (7000 RPM), and **Auto** (SteamOS's own temperature-based control).
+Six presets: **Silent** (10%), **25%**, **50%**, **75%**, **100%** of max fan speed, and **Auto** (the device's own temperature-based control).
 
-- Manual presets stop `jupiter-fan-control.service` and write the target RPM to the fan driver every 2 s.
+The plugin also shows the current fan speed (RPM), temperature and plugin version.
+
+Supported fan drivers:
+- **GPD** (Win 5, Win 4, Win Mini, Win Max 2, Duo, Pocket 4) through the kernel's `gpd-fan` driver, plus other handhelds whose fan driver uses the standard hwmon `pwm1` / `pwm1_enable` interface.
+- **Steam Deck** (LCD and OLED) through `fan1_target` and Valve's `jupiter-fan-control` service.
+
+How it behaves:
+- A manual preset switches the fan to manual mode and re-applies the speed every 2 s, in case the firmware or another tool takes control back.
 - **Safety:** if the CPU or GPU reaches 90 °C on a manual preset, the plugin switches to Auto and shows a notification.
 - When the plugin unloads or is uninstalled, the fan goes back to Auto.
-- The values are constants at the top of `main.py` (`SILENT_RPM`, `DEFAULT_MAX_RPM`, `SAFETY_TEMP_C`).
+- If no supported fan is found, the Fan section lists the sensors it saw. Include that list when reporting a device.
+- Other fan tools (Fantastic, Handheld Daemon, and so on) will fight over the fan. Use only one at a time.
 
-## Lossless Scaling
-An on/off toggle for [lsfg-vk](https://lsfg-vk.dev), the Linux version of Lossless Scaling frame generation. It works with both lsfg-vk v2 and v1.
-
-Requirements:
-1. Lossless Scaling owned on Steam, and lsfg-vk installed. lsfg-vk's docs recommend the lsfg-vk Decky plugin or the manual install from builds.lsfg-vk.dev for SteamOS.
-2. For each game you want it in, go to **Properties → Launch Options** and set:
-   `LSFGVK_PROFILE=voiddeck LSFG_PROCESS=voiddeck %command%`
-
-The toggle edits a `voiddeck` profile in `~/.config/lsfg-vk/conf.toml`: on = 2x frame generation, off = 1x (no generated frames). Your own profiles in that file are not touched. With v2 the change applies while the game is running; with v1 it applies the next time the game starts.
+Values are constants at the top of `main.py` (`FAN_PRESETS`, `SAFETY_TEMP_C`).
 
 ## Build
 ```

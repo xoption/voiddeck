@@ -1,7 +1,7 @@
 {
   "name": "voiddeck",
-  "version": "0.1.1",
-  "description": "Fan speed presets and a Lossless Scaling toggle for Decky Loader",
+  "version": "0.2.0",
+  "description": "Fan speed presets for SteamOS handhelds (Decky Loader)",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
@@ -12,8 +12,7 @@
     "decky",
     "plugin",
     "steam-deck",
-    "fan",
-    "lossless-scaling"
+    "fan"
   ],
   "author": "voiddeck",
   "license": "BSD-3-Clause",
