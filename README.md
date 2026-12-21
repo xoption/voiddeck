@@ -1,12 +1,12 @@
 # voiddeck
 
-## Install on Steam Deck
+## Install
 1. In Game Mode, open Decky (the `...` button) → Settings (gear) → General, and turn on **Developer mode**.
 2. Open the new **Developer** tab → **Install Plugin from URL** and enter:
    `https://github.com/xoption/voiddeck/releases/latest/download/voiddeck.zip`
 3. Confirm the install. voiddeck appears in the Decky plugin list.
 
-A Decky Loader plugin for the Steam Deck with two sections:
+A Decky Loader plugin with fan speed presets for SteamOS handhelds.
 
 ## Fan
 Six presets: **Silent** (10%), **25%**, **50%**, **75%**, **100%** of max fan speed, and **Auto** (the device's own temperature-based control).
