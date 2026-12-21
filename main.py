@@ -205,10 +205,15 @@ CHARGE_END_ATTR = "charge_control_end_threshold"
 CHARGE_CHECK_TICKS = 15  # re-check every ~30 s, e.g. after resume from sleep
 
 
+def _is_system_battery(b):
+    """The device's own battery, not a peripheral's (e.g. hidpp_battery_* from a Logitech receiver)."""
+    return _read(os.path.join(b, "type")) == "Battery" and _read(os.path.join(b, "scope")) != "Device"
+
+
 def find_charge_limit_battery():
     """Return the power_supply dir of a battery with a writable end threshold, or None."""
     for b in sorted(glob.glob(os.path.join(POWER_SUPPLY_ROOT, "*"))):
-        if _read(os.path.join(b, "type")) != "Battery":
+        if not _is_system_battery(b):
             continue
         if os.path.exists(os.path.join(b, CHARGE_END_ATTR)):
             return b
@@ -219,7 +224,7 @@ def battery_diagnostics():
     """Battery names and their charge-related attributes, for the unsupported message."""
     out = []
     for b in sorted(glob.glob(os.path.join(POWER_SUPPLY_ROOT, "*"))):
-        if _read(os.path.join(b, "type")) != "Battery":
+        if not _is_system_battery(b):
             continue
         attrs = sorted(a for a in os.listdir(b) if a.startswith("charge_"))
         out.append(f"{os.path.basename(b)}: {', '.join(attrs) or 'no charge_* attributes'}")
