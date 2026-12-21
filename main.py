@@ -216,7 +216,9 @@ EC_IO = "/sys/kernel/debug/ec/ec0/io"
 EC_WRITE_SUPPORT = "/sys/module/ec_sys/parameters/write_support"
 GPD_EC_CHARGE_LIMIT = 0x1D
 # (sys_vendor, product_name) of models whose EC byte 0x1D was verified to be the charge limit.
-GPD_EC_MODELS = set()
+GPD_EC_MODELS = {
+    ("GPD", "G1618-05"),  # GPD Win 5
+}
 
 
 def _is_system_battery(b):
