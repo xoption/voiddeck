@@ -138,6 +138,7 @@ class Plugin:
     hwmon = None
     driver = None
     rpm_path = None
+    last_error = None
     _task = None
 
     # ---------- settings ----------
@@ -168,8 +169,12 @@ class Plugin:
                 self._apply_pwm(preset)
             elif self.kind == "steamdeck":
                 self._apply_steamdeck(preset)
+            self.last_error = None
         except OSError as e:
-            decky.logger.error(f"applying fan preset {preset} failed: {e}")
+            msg = f"{preset}: {e}"
+            if msg != self.last_error:
+                decky.logger.error(f"applying fan preset {msg}")
+            self.last_error = msg
 
     def _apply_pwm(self, preset):
         enable = os.path.join(self.hwmon, "pwm1_enable")
@@ -231,6 +236,11 @@ class Plugin:
             "fan_rpm": rpm,
             "temp_c": round(temp) if temp is not None else None,
             "version": decky.DECKY_PLUGIN_VERSION,
+            "running_as_root": os.geteuid() == 0,
+            "last_error": self.last_error,
+            "raw_mode": _read_int(os.path.join(self.hwmon, "pwm1_enable")) if self.kind == "pwm" else None,
+            "raw_pwm": _read_int(os.path.join(self.hwmon, "pwm1")) if self.kind == "pwm" else None,
+            "hwmon_path": self.hwmon,
             "hwmon_names": [(_read(os.path.join(d, "name")) or "?") for d in hwmon_dirs()],
         }
 

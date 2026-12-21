@@ -11,7 +11,14 @@ type Status = {
   temp_c: number | null;
   version: string;
   hwmon_names: string[];
+  running_as_root: boolean;
+  last_error: string | null;
+  raw_mode: number | null;
+  raw_pwm: number | null;
+  hwmon_path: string | null;
 };
+
+const MODE_NAMES: Record<number, string> = { 0: "full speed", 1: "manual", 2: "auto" };
 
 const getStatus = callable<[], Status>("get_status");
 const setFanPreset = callable<[preset: string], boolean>("set_fan_preset");
@@ -86,6 +93,25 @@ function Content() {
             <Field label="Fan driver" focusable={false}>
               {status.fan_driver}
             </Field>
+          </PanelSectionRow>
+        )}
+        {status?.raw_mode != null && (
+          <PanelSectionRow>
+            <Field label="Driver state" focusable={false}>
+              {`${MODE_NAMES[status.raw_mode] ?? status.raw_mode} · PWM ${status.raw_pwm ?? "?"}/255`}
+            </Field>
+          </PanelSectionRow>
+        )}
+        {status && (
+          <PanelSectionRow>
+            <Field label="Running as root" focusable={false}>
+              {status.running_as_root ? "yes" : "no"}
+            </Field>
+          </PanelSectionRow>
+        )}
+        {status?.last_error && (
+          <PanelSectionRow>
+            <Field label="Last error" description={status.last_error} focusable={true} />
           </PanelSectionRow>
         )}
       </PanelSection>
