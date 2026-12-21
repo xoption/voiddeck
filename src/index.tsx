@@ -26,6 +26,7 @@ type Status = {
     tdp_source: string | null;
     apu_power_w: number | null;
     battery_draw_w: number | null;
+    battery_time_min: number | null;
   };
   safety_trips: number;
   last_safety: string | null;
@@ -34,6 +35,8 @@ type Status = {
 const MODE_NAMES: Record<number, string> = { 0: "full speed", 1: "manual", 2: "auto" };
 
 const fmt = (v: number | null | undefined, unit: string) => (v != null ? `${v} ${unit}` : "–");
+
+const fmtDuration = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`);
 
 const getStatus = callable<[], Status>("get_status");
 const setFanPreset = callable<[preset: string], boolean>("set_fan_preset");
@@ -129,6 +132,13 @@ function Content() {
           <PanelSectionRow>
             <Field label="Battery draw" focusable={false}>
               {fmt(status.sensors.battery_draw_w, "W")}
+            </Field>
+          </PanelSectionRow>
+        )}
+        {status?.sensors.battery_draw_w != null && status.sensors.battery_time_min != null && (
+          <PanelSectionRow>
+            <Field label="Battery time left" description="At the average draw over the last minute" focusable={false}>
+              {`~${fmtDuration(status.sensors.battery_time_min)}`}
             </Field>
           </PanelSectionRow>
         )}

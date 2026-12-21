@@ -191,6 +191,21 @@ def read_battery_draw():
     return None
 
 
+def read_battery_energy_wh():
+    """Remaining battery energy in Wh (from energy_now, or charge_now x voltage)."""
+    for b in sorted(glob.glob(os.path.join(POWER_SUPPLY_ROOT, "BAT*"))):
+        e = _read_int(os.path.join(b, "energy_now"))
+        if e:
+            return e / 1e6
+        q, volt = _read_int(os.path.join(b, "charge_now")), _read_int(os.path.join(b, "voltage_now"))
+        if q and volt:
+            return q * volt / 1e12
+    return None
+
+
+BATTERY_AVG_WINDOW = 30  # samples x ENFORCE_INTERVAL_S = ~60 s average
+
+
 def read_sensors():
     gpu = _hwmon_by_name("amdgpu")
     cpu = _hwmon_by_name("k10temp") or _hwmon_by_name("zenpower")
@@ -322,8 +337,27 @@ class Plugin:
             _write(recalc, 1)
         _write(os.path.join(self.hwmon, "fan1_target"), int(STEAMDECK_MAX_RPM * FAN_PRESETS[preset]))
 
+    def _sample_battery(self):
+        draw = read_battery_draw()
+        if draw is None:
+            self._draw_samples = []  # charging/unplugged change: start a fresh average
+            return
+        self._draw_samples = (getattr(self, "_draw_samples", []) + [draw])[-BATTERY_AVG_WINDOW:]
+
+    def _battery_time_min(self):
+        samples = getattr(self, "_draw_samples", [])
+        energy = read_battery_energy_wh()
+        if not samples or energy is None:
+            return None
+        avg = sum(samples) / len(samples)
+        return round(energy / avg * 60) if avg > 0.5 else None
+
     async def _enforce_loop(self):
         while True:
+            try:
+                self._sample_battery()
+            except Exception as e:  # noqa: BLE001
+                decky.logger.error(f"battery sample error: {e}")
             try:
                 if self.fan_preset != "auto":
                     temp, sensor = read_hottest()
@@ -364,7 +398,7 @@ class Plugin:
             "running_as_root": os.geteuid() == 0,
             "hottest": (lambda h: f"{h[0]:.0f}°C ({h[1]})" if h[0] is not None else None)(read_hottest()),
             "safety_temp_c": round(SAFETY_TEMP_C),
-            "sensors": read_sensors(),
+            "sensors": {**read_sensors(), "battery_time_min": self._battery_time_min()},
             "safety_trips": self.safety_trips,
             "last_safety": self.last_safety,
             "last_error": self.last_error,
