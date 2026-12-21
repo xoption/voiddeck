@@ -1,0 +1,11 @@
+{
+  "name": "voiddeck",
+  "author": "voiddeck",
+  "flags": ["_root"],
+  "api_version": 1,
+  "publish": {
+    "tags": ["fan", "lossless-scaling", "root"],
+    "description": "Fan speed presets and a Lossless Scaling (lsfg-vk) toggle.",
+    "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
+  }
+}
