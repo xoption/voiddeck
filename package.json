@@ -1,6 +1,6 @@
 {
   "name": "voiddeck",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Fan speed presets and a Lossless Scaling toggle for Decky Loader",
   "type": "module",
   "scripts": {
