@@ -22,8 +22,6 @@ type Status = {
     cpu_temp_c: number | null;
     gpu_temp_c: number | null;
     ssd_temp_c: number | null;
-    tdp_w: number | null;
-    tdp_source: string | null;
     apu_power_w: number | null;
     battery_draw_w: number | null;
     battery_time_min: number | null;
@@ -141,11 +139,6 @@ function Content() {
             </Field>
           </PanelSectionRow>
         )}
-        <PanelSectionRow>
-          <Field label="TDP" focusable={false}>
-            {fmt(status?.sensors.tdp_w, "W")}
-          </Field>
-        </PanelSectionRow>
         <PanelSectionRow>
           <Field label="APU power" focusable={false}>
             {fmt(status?.sensors.apu_power_w, "W")}

@@ -25,9 +25,7 @@ How it behaves:
 - Other fan tools (Fantastic, Handheld Daemon, and so on) will fight over the fan. Use only one at a time.
 
 ## Sensors
-Shows fan speed (RPM), CPU temperature (`k10temp` Tctl), GPU temperature (`amdgpu` edge), SSD temperature (`nvme` Composite, when present), the current TDP, APU power, and, while unplugged, battery draw and estimated battery time left (remaining energy divided by the average draw over the last minute).
-
-TDP is read from the kernel's firmware-attributes `ppt_pl1_spl` (for example `amd-dptc`), falling back to amdgpu's power cap. A value shows as `–` when the system doesn't expose it.
+Shows fan speed (RPM), CPU temperature (`k10temp` Tctl), GPU temperature (`amdgpu` edge), SSD temperature (`nvme` Composite, when present), APU power, and, while unplugged, battery draw and estimated battery time left (remaining energy divided by the average draw over the last minute).
 
 Values are constants at the top of `main.py` (`FAN_PRESETS`, `SAFETY_TEMP_C`).
 

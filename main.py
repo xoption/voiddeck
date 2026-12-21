@@ -40,7 +40,6 @@ VALVE_FAN_SERVICE = "jupiter-fan-control.service"
 STEAMDECK_MAX_RPM = 7000
 
 HWMON_ROOT = "/sys/class/hwmon"
-FWATTR_ROOT = "/sys/class/firmware-attributes"
 POWER_SUPPLY_ROOT = "/sys/class/power_supply"
 TEMP_SENSOR_NAMES = ("k10temp", "amdgpu", "acpitz", "zenpower")
 
@@ -162,20 +161,6 @@ def _microwatts(path):
     return round(v / 1_000_000, 1) if v else None
 
 
-def read_tdp():
-    """Current sustained power limit (W) and where it came from."""
-    for f in sorted(glob.glob(os.path.join(FWATTR_ROOT, "*", "attributes", "ppt_pl1_spl", "current_value"))):
-        v = _read_int(f)
-        if v:
-            return v, f.split(os.sep)[-4]  # provider, e.g. amd-dptc
-    gpu = _hwmon_by_name("amdgpu")
-    if gpu:
-        w = _microwatts(os.path.join(gpu, "power1_cap"))
-        if w:
-            return round(w), "amdgpu"
-    return None, None
-
-
 def read_battery_draw():
     """Battery discharge power in W (None while charging / unavailable)."""
     for b in sorted(glob.glob(os.path.join(POWER_SUPPLY_ROOT, "BAT*"))):
@@ -212,13 +197,10 @@ def read_sensors():
     apu_power = None
     if gpu:
         apu_power = _microwatts(os.path.join(gpu, "power1_input")) or _microwatts(os.path.join(gpu, "power1_average"))
-    tdp, tdp_source = read_tdp()
     return {
         "cpu_temp_c": _labeled_temp(cpu, ("tctl", "tdie")),
         "gpu_temp_c": _labeled_temp(gpu, ("edge",)),
         "ssd_temp_c": _labeled_temp(_hwmon_by_name("nvme"), ("composite",)),
-        "tdp_w": tdp,
-        "tdp_source": tdp_source,
         "apu_power_w": apu_power,
         "battery_draw_w": read_battery_draw(),
     }
