@@ -1,6 +1,6 @@
 {
   "name": "voiddeck",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Fan speed presets for SteamOS handhelds (Decky Loader)",
   "type": "module",
   "scripts": {

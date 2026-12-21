@@ -18,6 +18,8 @@ type Status = {
   hwmon_path: string | null;
   hottest: string | null;
   takeovers: number;
+  overwrites: number;
+  last_overwrite: string | null;
   safety_trips: number;
   last_safety: string | null;
 };
@@ -128,6 +130,17 @@ function Content() {
               focusable={true}
             >
               {status.takeovers}
+            </Field>
+          </PanelSectionRow>
+        )}
+        {status && status.fan_driver && (
+          <PanelSectionRow>
+            <Field
+              label="Speed changed by another program"
+              description={status.last_overwrite ?? "Times something else wrote a different fan speed"}
+              focusable={true}
+            >
+              {status.overwrites}
             </Field>
           </PanelSectionRow>
         )}

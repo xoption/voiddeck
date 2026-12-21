@@ -158,6 +158,9 @@ class Plugin:
     safety_trips = 0
     last_safety = None
     _manual_active = False
+    _last_pwm = None
+    overwrites = 0
+    last_overwrite = None
     _task = None
 
     # ---------- settings ----------
@@ -199,6 +202,7 @@ class Plugin:
         enable = os.path.join(self.hwmon, "pwm1_enable")
         if preset == "auto":
             self._manual_active = False
+            self._last_pwm = None
             if _read_int(enable) != 2:
                 _write(enable, 2)
             return
@@ -210,8 +214,20 @@ class Plugin:
                 if self.takeovers in (1, 10, 100):
                     decky.logger.warning(f"fan mode was changed by something else ({self.takeovers} times)")
             _write(enable, 1)
+        pwm_path = os.path.join(self.hwmon, "pwm1")
+        target = max(1, round(255 * FAN_PRESETS[preset]))
+        if self._manual_active and self._last_pwm is not None:
+            seen = _read_int(pwm_path)
+            if seen is not None and seen != self._last_pwm:
+                # Mode stayed manual but someone else wrote a different speed.
+                self.overwrites += 1
+                self.last_overwrite = f"found {seen}/255, expected {self._last_pwm}/255"
+                if self.overwrites in (1, 10, 100):
+                    decky.logger.warning(f"fan speed overwritten by something else: {self.last_overwrite} "
+                                         f"({self.overwrites} times)")
         self._manual_active = True
-        _write(os.path.join(self.hwmon, "pwm1"), max(1, round(255 * FAN_PRESETS[preset])))
+        _write(pwm_path, target)
+        self._last_pwm = target
 
     def _apply_steamdeck(self, preset):
         recalc = os.path.join(self.hwmon, "recalculate")
@@ -269,6 +285,8 @@ class Plugin:
             "running_as_root": os.geteuid() == 0,
             "hottest": (lambda h: f"{h[0]:.0f}°C ({h[1]})" if h[0] is not None else None)(read_hottest()),
             "takeovers": self.takeovers,
+            "overwrites": self.overwrites,
+            "last_overwrite": self.last_overwrite,
             "safety_trips": self.safety_trips,
             "last_safety": self.last_safety,
             "last_error": self.last_error,
