@@ -1,7 +1,7 @@
-import { ButtonItem, Field, PanelSection, PanelSectionRow, staticClasses } from "@decky/ui";
+import { ButtonItem, DialogButton, Field, PanelSection, PanelSectionRow, staticClasses } from "@decky/ui";
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
-import { useEffect, useState } from "react";
-import { FaFan } from "react-icons/fa";
+import { ReactNode, useEffect, useState } from "react";
+import { FaChevronDown, FaChevronRight, FaFan } from "react-icons/fa";
 
 type Status = {
   fan_supported: boolean;
@@ -50,8 +50,39 @@ const PRESETS: { id: string; label: string }[] = [
   { id: "auto", label: "Auto" },
 ];
 
+type SectionId = "fan" | "sensors" | "about";
+
+function CollapsibleSection(props: { title: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <PanelSection>
+      <PanelSectionRow>
+        <DialogButton
+          onClick={props.onToggle}
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            width: "100%",
+            minWidth: 0,
+            padding: "8px 12px",
+            background: "transparent",
+          }}
+        >
+          <span className={staticClasses.PanelSectionTitle} style={{ padding: 0, margin: 0 }}>
+            {props.title}
+          </span>
+          {props.open ? <FaChevronDown /> : <FaChevronRight />}
+        </DialogButton>
+      </PanelSectionRow>
+      {props.open && props.children}
+    </PanelSection>
+  );
+}
+
 function Content() {
   const [status, setStatus] = useState<Status | null>(null);
+  const [open, setOpen] = useState<Record<SectionId, boolean>>({ fan: true, sensors: false, about: false });
+  const toggle = (id: SectionId) => () => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
   useEffect(() => {
     const refresh = async () => setStatus(await getStatus());
@@ -67,20 +98,7 @@ function Content() {
 
   return (
     <>
-      <PanelSection title="Status">
-        <PanelSectionRow>
-          <Field label="Fan speed" focusable={false}>
-            {status?.fan_rpm != null ? `${status.fan_rpm} RPM` : "–"}
-          </Field>
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <Field label="Temperature" focusable={false}>
-            {status?.temp_c != null ? `${status.temp_c} °C` : "–"}
-          </Field>
-        </PanelSectionRow>
-      </PanelSection>
-
-      <PanelSection title="Fan">
+      <CollapsibleSection title="Fan" open={open.fan} onToggle={toggle("fan")}>
         {status && !status.fan_supported ? (
           <PanelSectionRow>
             <Field
@@ -98,9 +116,14 @@ function Content() {
             </PanelSectionRow>
           ))
         )}
-      </PanelSection>
+      </CollapsibleSection>
 
-      <PanelSection title="Sensors">
+      <CollapsibleSection title="Sensors" open={open.sensors} onToggle={toggle("sensors")}>
+        <PanelSectionRow>
+          <Field label="Fan speed" focusable={false}>
+            {fmt(status?.fan_rpm, "RPM")}
+          </Field>
+        </PanelSectionRow>
         <PanelSectionRow>
           <Field label="CPU" focusable={false}>
             {fmt(status?.sensors.cpu_temp_c, "°C")}
@@ -142,9 +165,9 @@ function Content() {
             </Field>
           </PanelSectionRow>
         )}
-      </PanelSection>
+      </CollapsibleSection>
 
-      <PanelSection title="About">
+      <CollapsibleSection title="About" open={open.about} onToggle={toggle("about")}>
         <PanelSectionRow>
           <Field label="Version" focusable={false}>
             {status?.version ? `v${status.version}` : "–"}
@@ -190,7 +213,7 @@ function Content() {
             <Field label="Last error" description={status.last_error} focusable={true} />
           </PanelSectionRow>
         )}
-      </PanelSection>
+      </CollapsibleSection>
     </>
   );
 }

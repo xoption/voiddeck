@@ -11,7 +11,7 @@ A Decky Loader plugin with fan speed presets for SteamOS handhelds.
 ## Fan
 Six presets: **Silent** (10%), **25%**, **50%**, **75%**, **100%** of max fan speed, and **Auto** (the device's own temperature-based control).
 
-The plugin also shows the current fan speed (RPM), temperature and plugin version.
+The panel has three collapsible sections: **Fan** (open by default), **Sensors** and **About**. Tap a section header to open or close it.
 
 Supported fan drivers:
 - **GPD** (Win 5, Win 4, Win Mini, Win Max 2, Duo, Pocket 4) through the kernel's `gpd-fan` driver, plus other handhelds whose fan driver uses the standard hwmon `pwm1` / `pwm1_enable` interface.
@@ -25,7 +25,7 @@ How it behaves:
 - Other fan tools (Fantastic, Handheld Daemon, and so on) will fight over the fan. Use only one at a time.
 
 ## Sensors
-Shows CPU temperature (`k10temp` Tctl), GPU temperature (`amdgpu` edge), SSD temperature (`nvme` Composite, when present), the current TDP, APU power, and, while unplugged, battery draw and estimated battery time left (remaining energy divided by the average draw over the last minute).
+Shows fan speed (RPM), CPU temperature (`k10temp` Tctl), GPU temperature (`amdgpu` edge), SSD temperature (`nvme` Composite, when present), the current TDP, APU power, and, while unplugged, battery draw and estimated battery time left (remaining energy divided by the average draw over the last minute).
 
 TDP is read from the kernel's firmware-attributes `ppt_pl1_spl` (for example `amd-dptc`), falling back to amdgpu's power cap. A value shows as `–` when the system doesn't expose it.
 
