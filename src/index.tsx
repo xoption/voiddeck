@@ -17,9 +17,7 @@ type Status = {
   raw_pwm: number | null;
   hwmon_path: string | null;
   hottest: string | null;
-  takeovers: number;
-  overwrites: number;
-  last_overwrite: string | null;
+  safety_temp_c: number;
   safety_trips: number;
   last_safety: string | null;
 };
@@ -124,29 +122,7 @@ function Content() {
         )}
         {status && status.fan_driver && (
           <PanelSectionRow>
-            <Field
-              label="Taken back by another program"
-              description="Times something else switched the fan off manual"
-              focusable={true}
-            >
-              {status.takeovers}
-            </Field>
-          </PanelSectionRow>
-        )}
-        {status && status.fan_driver && (
-          <PanelSectionRow>
-            <Field
-              label="Speed changed by another program"
-              description={status.last_overwrite ?? "Times something else wrote a different fan speed"}
-              focusable={true}
-            >
-              {status.overwrites}
-            </Field>
-          </PanelSectionRow>
-        )}
-        {status && status.fan_driver && (
-          <PanelSectionRow>
-            <Field label="Safety switches to Auto" description={status.last_safety ?? undefined} focusable={true}>
+            <Field label={`Safety switch to Auto at ${status.safety_temp_c}°C`} description={status.last_safety ?? undefined} focusable={true}>
               {status.safety_trips}
             </Field>
           </PanelSectionRow>
