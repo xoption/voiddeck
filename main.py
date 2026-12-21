@@ -301,6 +301,23 @@ def find_charge_limiter():
     return ec, None
 
 
+def battery_status(battery):
+    """Battery status, corrected for the EC's charge-limit hold.
+
+    While the limit holds the battery, the Win 5 EC still reports "Charging" (it means the
+    charger is plugged in) although no current goes into the battery.
+    """
+    if not battery:
+        return None
+    status = _read(os.path.join(battery, "status"))
+    if status == "Charging":
+        cur = _read_int(os.path.join(battery, "current_now"))
+        pwr = _read_int(os.path.join(battery, "power_now"))
+        if (cur is not None and abs(cur) < 50_000) or (cur is None and pwr is not None and abs(pwr) < 500_000):
+            return "Held at limit (powered by charger)"
+    return status
+
+
 def battery_diagnostics():
     """Battery names and their charge-related attributes, for the unsupported message."""
     out = []
@@ -552,7 +569,7 @@ class Plugin:
                 "name": self.charger.name if self.charger else None,
                 "limit": self.charge_limit,
                 "current_limit": self._read_charge_limit(),
-                "status": _read(os.path.join(self.battery, "status")) if self.battery else None,
+                "status": battery_status(self.battery),
                 "capacity": _read_int(os.path.join(self.battery, "capacity")) if self.battery else None,
                 "error": self.charge_error,
                 "diagnostics": [] if self.charger else
