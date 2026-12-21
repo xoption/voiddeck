@@ -185,7 +185,7 @@ function Content() {
           <PanelSectionRow>
             <Field
               label="Charge limit isn't available on this device"
-              description={`No battery exposes charge_control_end_threshold. You can still set it in the BIOS (Battery Full Charge Settings). Found: ${battery.diagnostics.join("; ") || "no battery"}`}
+              description={`You can still set it in the BIOS (Battery Full Charge Settings). Details: ${battery.diagnostics.join("; ") || "no battery"}`}
               focusable={true}
             />
           </PanelSectionRow>
@@ -200,6 +200,13 @@ function Content() {
                 {fmt(battery?.current_limit, "%")}
               </Field>
             </PanelSectionRow>
+            {battery?.name && (
+              <PanelSectionRow>
+                <Field label="Method" focusable={false}>
+                  {battery.name}
+                </Field>
+              </PanelSectionRow>
+            )}
             {battery?.capacity != null && (
               <PanelSectionRow>
                 <Field label="Battery" focusable={false}>

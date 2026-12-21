@@ -193,16 +193,30 @@ BATTERY_AVG_WINDOW = 30  # samples x ENFORCE_INTERVAL_S = ~60 s average
 # ---------------------------------------------------------------------------
 # Battery charge limit
 #
-# Uses the kernel's standard power_supply attribute charge_control_end_threshold.
-# steamos-manager has no BatteryChargeLimit1 backend for the GPD Win 5's EC, so we
-# write the attribute ourselves. It only exists when a kernel driver exposes it
-# for the battery's EC; we never poke raw EC registers.
-# The values match the Win 5 BIOS "Battery Full Charge Settings" options.
+# steamos-manager has no BatteryChargeLimit1 backend for the GPD Win 5's EC, so we set
+# the limit ourselves, through the first backend that works:
+#
+#  * "sysfs": the kernel's standard power_supply attribute charge_control_end_threshold,
+#             when a kernel driver exposes it.
+#  * "gpd_ec": GPD Win 5 only. EC RAM byte 0x1D holds the BIOS "Battery Full Charge
+#             Settings" value as a plain percentage (found by dumping EC RAM with the
+#             BIOS set to 60/90/100; no ACPI table names that byte). Written through
+#             the kernel's ec_sys debugfs file, which uses the kernel's own EC locking.
+#             Guards: exact DMI model match, and the byte must already hold one of the
+#             BIOS values before we ever write it.
+#
+# The values match the Win 5 BIOS options.
 # ---------------------------------------------------------------------------
 
 CHARGE_LIMITS = (60, 70, 80, 90, 100)
 CHARGE_END_ATTR = "charge_control_end_threshold"
 CHARGE_CHECK_TICKS = 15  # re-check every ~30 s, e.g. after resume from sleep
+
+EC_IO = "/sys/kernel/debug/ec/ec0/io"
+EC_WRITE_SUPPORT = "/sys/module/ec_sys/parameters/write_support"
+GPD_EC_CHARGE_LIMIT = 0x1D
+# (sys_vendor, product_name) of models whose EC byte 0x1D was verified to be the charge limit.
+GPD_EC_MODELS = set()
 
 
 def _is_system_battery(b):
@@ -210,22 +224,85 @@ def _is_system_battery(b):
     return _read(os.path.join(b, "type")) == "Battery" and _read(os.path.join(b, "scope")) != "Device"
 
 
-def find_charge_limit_battery():
-    """Return the power_supply dir of a battery with a writable end threshold, or None."""
-    for b in sorted(glob.glob(os.path.join(POWER_SUPPLY_ROOT, "*"))):
-        if not _is_system_battery(b):
-            continue
+def system_batteries():
+    return [b for b in sorted(glob.glob(os.path.join(POWER_SUPPLY_ROOT, "*"))) if _is_system_battery(b)]
+
+
+def dmi_model():
+    return (_read("/sys/class/dmi/id/sys_vendor") or "", _read("/sys/class/dmi/id/product_name") or "")
+
+
+class SysfsChargeLimit:
+    def __init__(self, battery):
+        self.path = os.path.join(battery, CHARGE_END_ATTR)
+        self.name = f"{os.path.basename(battery)} {CHARGE_END_ATTR}"
+
+    def read(self):
+        return _read_int(self.path)
+
+    def write(self, value):
+        _write(self.path, value)
+
+
+class GpdEcChargeLimit:
+    name = f"GPD EC 0x{GPD_EC_CHARGE_LIMIT:02X}"
+
+    @staticmethod
+    def load_ec_sys():
+        """Load ec_sys with write support (reloading it if it was loaded read-only)."""
+        if _read(EC_WRITE_SUPPORT) == "Y" and os.path.exists(EC_IO):
+            return
+        if os.path.exists(EC_WRITE_SUPPORT):
+            subprocess.run(["modprobe", "-r", "ec_sys"], capture_output=True, timeout=10)
+        r = subprocess.run(["modprobe", "ec_sys", "write_support=1"], capture_output=True, text=True, timeout=10)
+        if r.returncode != 0 or not os.path.exists(EC_IO):
+            raise OSError(f"couldn't load ec_sys: {r.stderr.strip() or 'no ' + EC_IO}")
+
+    def read(self):
+        try:
+            with open(EC_IO, "rb") as f:
+                f.seek(GPD_EC_CHARGE_LIMIT)
+                b = f.read(1)
+            return b[0] if b else None
+        except OSError:
+            return None
+
+    def write(self, value):
+        if value not in CHARGE_LIMITS:
+            raise ValueError(f"refusing to write {value} to the EC")
+        self.load_ec_sys()
+        with open(EC_IO, "r+b", buffering=0) as f:
+            f.seek(GPD_EC_CHARGE_LIMIT)
+            f.write(bytes([value]))
+        seen = self.read()
+        if seen != value:
+            raise OSError(f"EC read back {seen}, expected {value}")
+
+
+def find_charge_limiter():
+    """Return (backend, why_not). backend is None when no way to set the limit was found."""
+    for b in system_batteries():
         if os.path.exists(os.path.join(b, CHARGE_END_ATTR)):
-            return b
-    return None
+            return SysfsChargeLimit(b), None
+    model = dmi_model()
+    if model not in GPD_EC_MODELS:
+        return None, f"model {model[0]} {model[1]} isn't in the EC charge-limit list"
+    ec = GpdEcChargeLimit()
+    try:
+        ec.load_ec_sys()
+    except Exception as e:  # noqa: BLE001
+        return None, str(e)
+    current = ec.read()
+    if current not in CHARGE_LIMITS:
+        # Unknown firmware layout: never write.
+        return None, f"EC byte 0x{GPD_EC_CHARGE_LIMIT:02X} is {current}, not a BIOS charge limit value"
+    return ec, None
 
 
 def battery_diagnostics():
     """Battery names and their charge-related attributes, for the unsupported message."""
     out = []
-    for b in sorted(glob.glob(os.path.join(POWER_SUPPLY_ROOT, "*"))):
-        if not _is_system_battery(b):
-            continue
+    for b in system_batteries():
         attrs = sorted(a for a in os.listdir(b) if a.startswith("charge_"))
         out.append(f"{os.path.basename(b)}: {', '.join(attrs) or 'no charge_* attributes'}")
     return out
@@ -276,7 +353,9 @@ class Plugin:
     _task = None
     _ticks = 0
     charge_limit = None  # None = leave the EC/BIOS setting alone
-    battery = None
+    battery = None  # power_supply dir, for status/capacity
+    charger = None  # SysfsChargeLimit / GpdEcChargeLimit
+    charger_why_not = None
     charge_error = None
 
     # ---------- settings ----------
@@ -418,19 +497,19 @@ class Plugin:
 
     # ---------- battery charge limit ----------
     def _read_charge_limit(self):
-        return _read_int(os.path.join(self.battery, CHARGE_END_ATTR)) if self.battery else None
+        return self.charger.read() if self.charger else None
 
     def _apply_charge_limit(self):
         """Write the saved limit if it differs (some firmware resets it on boot or resume)."""
-        if not self.battery or self.charge_limit is None:
+        if not self.charger or self.charge_limit is None:
             return
         if self._read_charge_limit() == self.charge_limit:
             self.charge_error = None
             return
         try:
-            _write(os.path.join(self.battery, CHARGE_END_ATTR), self.charge_limit)
+            self.charger.write(self.charge_limit)
             self.charge_error = None
-            decky.logger.info(f"charge limit set to {self.charge_limit}% on {self.battery}")
+            decky.logger.info(f"charge limit set to {self.charge_limit}% via {self.charger.name}")
         except Exception as e:  # noqa: BLE001
             msg = f"{self.charge_limit}%: {type(e).__name__}: {e}"
             if msg != self.charge_error:
@@ -438,7 +517,7 @@ class Plugin:
             self.charge_error = msg
 
     async def set_charge_limit(self, limit: int) -> bool:
-        if limit not in CHARGE_LIMITS or not self.battery:
+        if limit not in CHARGE_LIMITS or not self.charger:
             return False
         self.charge_limit = limit
         self._save()
@@ -467,14 +546,15 @@ class Plugin:
             "hwmon_path": self.hwmon,
             "hwmon_names": [(_read(os.path.join(d, "name")) or "?") for d in hwmon_dirs()],
             "battery": {
-                "supported": self.battery is not None,
-                "name": os.path.basename(self.battery) if self.battery else None,
+                "supported": self.charger is not None,
+                "name": self.charger.name if self.charger else None,
                 "limit": self.charge_limit,
                 "current_limit": self._read_charge_limit(),
                 "status": _read(os.path.join(self.battery, "status")) if self.battery else None,
                 "capacity": _read_int(os.path.join(self.battery, "capacity")) if self.battery else None,
                 "error": self.charge_error,
-                "diagnostics": [] if self.battery else battery_diagnostics(),
+                "diagnostics": [] if self.charger else
+                [d for d in (*battery_diagnostics(), self.charger_why_not, "DMI: " + " / ".join(dmi_model())) if d],
             },
         }
 
@@ -482,9 +562,11 @@ class Plugin:
     async def _main(self):
         self.kind, self.hwmon, self.driver = find_fan()
         self.rpm_path = find_rpm_sensor(self.hwmon)
-        self.battery = find_charge_limit_battery()
+        bats = system_batteries()
+        self.battery = bats[0] if bats else None
+        self.charger, self.charger_why_not = find_charge_limiter()
         decky.logger.info(f"voiddeck {decky.DECKY_PLUGIN_VERSION}: fan driver={self.driver} kind={self.kind} "
-                          f"path={self.hwmon} rpm={self.rpm_path} charge_limit_battery={self.battery}")
+                          f"path={self.hwmon} rpm={self.rpm_path} charge_limit={self.charger.name if self.charger else self.charger_why_not}")
         self._load()
         self._apply_fan()
         self._apply_charge_limit()

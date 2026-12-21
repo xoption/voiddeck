@@ -28,9 +28,16 @@ How it behaves:
 Shows fan speed (RPM), CPU temperature (`k10temp` Tctl), GPU temperature (`amdgpu` edge), SSD temperature (`nvme` Composite, when present), APU power, and, while unplugged, battery draw and estimated battery time left (remaining energy divided by the average draw over the last minute).
 
 ## Battery Management
-Sets the battery charge limit: **60%**, **70%**, **80%**, **90%** or **100%** (the same options as the GPD Win 5 BIOS *Battery Full Charge Settings*). steamos-manager has no `BatteryChargeLimit1` support for the Win 5's embedded controller, so voiddeck writes the kernel's standard `charge_control_end_threshold` attribute on the battery directly.
+Sets the battery charge limit: **60%**, **70%**, **80%**, **90%** or **100%** (the same options as the GPD Win 5 BIOS *Battery Full Charge Settings*). steamos-manager has no `BatteryChargeLimit1` support for the Win 5's embedded controller, so voiddeck sets the limit itself, through the first method that works:
 
-- The limit only appears if a kernel driver exposes `charge_control_end_threshold` for the battery. voiddeck never writes raw EC registers. If the attribute is missing, the section says so and lists the battery's `charge_*` attributes. Include that list when reporting a device. The BIOS setting still works either way.
+1. **Kernel attribute:** `charge_control_end_threshold` on the battery, when a kernel driver exposes it.
+2. **GPD Win 5 embedded controller:** EC RAM byte `0x1D` holds the BIOS charge limit as a percentage. voiddeck writes it through the kernel's `ec_sys` module (loaded with `write_support=1`), and only when:
+   - the DMI model is on the verified list (`GPD_EC_MODELS` in `main.py`),
+   - the byte already holds one of the BIOS values (60, 70, 80, 90, 100), and
+   - the value written is one of those values. voiddeck reads it back after each write.
+
+Notes:
+- If neither method is available, the section says so and lists the battery's `charge_*` attributes and the DMI model. Include that list when reporting a device. The BIOS setting still works either way.
 - The chosen limit is saved and re-applied at startup and every 30 s, in case the firmware resets it after a reboot or sleep.
 - Until you pick a limit, voiddeck leaves the existing BIOS/EC setting alone. Unloading the plugin does not change the limit.
 
