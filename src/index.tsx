@@ -16,6 +16,10 @@ type Status = {
   raw_mode: number | null;
   raw_pwm: number | null;
   hwmon_path: string | null;
+  hottest: string | null;
+  takeovers: number;
+  safety_trips: number;
+  last_safety: string | null;
 };
 
 const MODE_NAMES: Record<number, string> = { 0: "full speed", 1: "manual", 2: "auto" };
@@ -106,6 +110,31 @@ function Content() {
           <PanelSectionRow>
             <Field label="Running as root" focusable={false}>
               {status.running_as_root ? "yes" : "no"}
+            </Field>
+          </PanelSectionRow>
+        )}
+        {status?.hottest && (
+          <PanelSectionRow>
+            <Field label="Hottest sensor" focusable={false}>
+              {status.hottest}
+            </Field>
+          </PanelSectionRow>
+        )}
+        {status && status.fan_driver && (
+          <PanelSectionRow>
+            <Field
+              label="Taken back by another program"
+              description="Times something else switched the fan off manual"
+              focusable={true}
+            >
+              {status.takeovers}
+            </Field>
+          </PanelSectionRow>
+        )}
+        {status && status.fan_driver && (
+          <PanelSectionRow>
+            <Field label="Safety switches to Auto" description={status.last_safety ?? undefined} focusable={true}>
+              {status.safety_trips}
             </Field>
           </PanelSectionRow>
         )}

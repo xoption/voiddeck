@@ -119,6 +119,21 @@ def read_temps():
     return (cpu if cpu is not None else max(all_temps)), max(all_temps)
 
 
+def read_hottest():
+    """Return (temp_c, "driver/sensor") of the hottest sensor the safety check uses."""
+    best = (None, None)
+    for d in hwmon_dirs():
+        name = _read(os.path.join(d, "name"))
+        if name not in TEMP_SENSOR_NAMES:
+            continue
+        for t in glob.glob(os.path.join(d, "temp*_input")):
+            v = _read_int(t)
+            if v is not None and 0 < v < 150000 and (best[0] is None or v / 1000.0 > best[0]):
+                label = _read(t.replace("_input", "_label")) or os.path.basename(t).replace("_input", "")
+                best = (v / 1000.0, f"{name}/{label}")
+    return best
+
+
 def systemctl(action, unit):
     try:
         return subprocess.run(["systemctl", action, unit], capture_output=True, text=True, timeout=10)
@@ -139,6 +154,10 @@ class Plugin:
     driver = None
     rpm_path = None
     last_error = None
+    takeovers = 0
+    safety_trips = 0
+    last_safety = None
+    _manual_active = False
     _task = None
 
     # ---------- settings ----------
@@ -179,12 +198,19 @@ class Plugin:
     def _apply_pwm(self, preset):
         enable = os.path.join(self.hwmon, "pwm1_enable")
         if preset == "auto":
+            self._manual_active = False
             if _read_int(enable) != 2:
                 _write(enable, 2)
             return
         # Only switch mode when needed: gpd-fan resets the speed to 100% on every switch to manual.
         if _read_int(enable) != 1:
+            if self._manual_active:
+                # We had it in manual and something else switched it back.
+                self.takeovers += 1
+                if self.takeovers in (1, 10, 100):
+                    decky.logger.warning(f"fan mode was changed by something else ({self.takeovers} times)")
             _write(enable, 1)
+        self._manual_active = True
         _write(os.path.join(self.hwmon, "pwm1"), max(1, round(255 * FAN_PRESETS[preset])))
 
     def _apply_steamdeck(self, preset):
@@ -205,9 +231,13 @@ class Plugin:
         while True:
             try:
                 if self.fan_preset != "auto":
-                    _, temp = read_temps()
+                    temp, sensor = read_hottest()
+                    if temp is None:
+                        _, temp = read_temps()
                     if temp is not None and temp >= SAFETY_TEMP_C:
-                        decky.logger.warning(f"{temp:.0f}C reached on preset {self.fan_preset}; switching to Auto")
+                        self.safety_trips += 1
+                        self.last_safety = f"{temp:.0f}°C on {sensor or 'thermal_zone0'} (preset {self.fan_preset})"
+                        decky.logger.warning(f"safety: {self.last_safety}; switching to Auto")
                         self.fan_preset = "auto"
                         self._save()
                         self._apply_fan()
@@ -237,6 +267,10 @@ class Plugin:
             "temp_c": round(temp) if temp is not None else None,
             "version": decky.DECKY_PLUGIN_VERSION,
             "running_as_root": os.geteuid() == 0,
+            "hottest": (lambda h: f"{h[0]:.0f}°C ({h[1]})" if h[0] is not None else None)(read_hottest()),
+            "takeovers": self.takeovers,
+            "safety_trips": self.safety_trips,
+            "last_safety": self.last_safety,
             "last_error": self.last_error,
             "raw_mode": _read_int(os.path.join(self.hwmon, "pwm1_enable")) if self.kind == "pwm" else None,
             "raw_pwm": _read_int(os.path.join(self.hwmon, "pwm1")) if self.kind == "pwm" else None,
