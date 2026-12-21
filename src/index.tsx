@@ -18,11 +18,22 @@ type Status = {
   hwmon_path: string | null;
   hottest: string | null;
   safety_temp_c: number;
+  sensors: {
+    cpu_temp_c: number | null;
+    gpu_temp_c: number | null;
+    ssd_temp_c: number | null;
+    tdp_w: number | null;
+    tdp_source: string | null;
+    apu_power_w: number | null;
+    battery_draw_w: number | null;
+  };
   safety_trips: number;
   last_safety: string | null;
 };
 
 const MODE_NAMES: Record<number, string> = { 0: "full speed", 1: "manual", 2: "auto" };
+
+const fmt = (v: number | null | undefined, unit: string) => (v != null ? `${v} ${unit}` : "–");
 
 const getStatus = callable<[], Status>("get_status");
 const setFanPreset = callable<[preset: string], boolean>("set_fan_preset");
@@ -83,6 +94,43 @@ function Content() {
               </ButtonItem>
             </PanelSectionRow>
           ))
+        )}
+      </PanelSection>
+
+      <PanelSection title="Sensors">
+        <PanelSectionRow>
+          <Field label="CPU" focusable={false}>
+            {fmt(status?.sensors.cpu_temp_c, "°C")}
+          </Field>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <Field label="GPU" focusable={false}>
+            {fmt(status?.sensors.gpu_temp_c, "°C")}
+          </Field>
+        </PanelSectionRow>
+        {status?.sensors.ssd_temp_c != null && (
+          <PanelSectionRow>
+            <Field label="SSD" focusable={false}>
+              {fmt(status.sensors.ssd_temp_c, "°C")}
+            </Field>
+          </PanelSectionRow>
+        )}
+        <PanelSectionRow>
+          <Field label="TDP" focusable={false}>
+            {fmt(status?.sensors.tdp_w, "W")}
+          </Field>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <Field label="APU power" focusable={false}>
+            {fmt(status?.sensors.apu_power_w, "W")}
+          </Field>
+        </PanelSectionRow>
+        {status?.sensors.battery_draw_w != null && (
+          <PanelSectionRow>
+            <Field label="Battery draw" focusable={false}>
+              {fmt(status.sensors.battery_draw_w, "W")}
+            </Field>
+          </PanelSectionRow>
         )}
       </PanelSection>
 

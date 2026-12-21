@@ -40,6 +40,8 @@ VALVE_FAN_SERVICE = "jupiter-fan-control.service"
 STEAMDECK_MAX_RPM = 7000
 
 HWMON_ROOT = "/sys/class/hwmon"
+FWATTR_ROOT = "/sys/class/firmware-attributes"
+POWER_SUPPLY_ROOT = "/sys/class/power_supply"
 TEMP_SENSOR_NAMES = ("k10temp", "amdgpu", "acpitz", "zenpower")
 
 
@@ -132,6 +134,79 @@ def read_hottest():
                 label = _read(t.replace("_input", "_label")) or os.path.basename(t).replace("_input", "")
                 best = (v / 1000.0, f"{name}/{label}")
     return best
+
+
+def _hwmon_by_name(name):
+    for d in hwmon_dirs():
+        if _read(os.path.join(d, "name")) == name:
+            return d
+    return None
+
+
+def _labeled_temp(d, preferred_labels):
+    """temp in °C of the first sensor whose label matches, else temp1."""
+    if not d:
+        return None
+    inputs = sorted(glob.glob(os.path.join(d, "temp*_input")))
+    for label in preferred_labels:
+        for t in inputs:
+            if (_read(t.replace("_input", "_label")) or "").lower() == label:
+                v = _read_int(t)
+                return round(v / 1000) if v else None
+    v = _read_int(os.path.join(d, "temp1_input"))
+    return round(v / 1000) if v else None
+
+
+def _microwatts(path):
+    v = _read_int(path)
+    return round(v / 1_000_000, 1) if v else None
+
+
+def read_tdp():
+    """Current sustained power limit (W) and where it came from."""
+    for f in sorted(glob.glob(os.path.join(FWATTR_ROOT, "*", "attributes", "ppt_pl1_spl", "current_value"))):
+        v = _read_int(f)
+        if v:
+            return v, f.split(os.sep)[-4]  # provider, e.g. amd-dptc
+    gpu = _hwmon_by_name("amdgpu")
+    if gpu:
+        w = _microwatts(os.path.join(gpu, "power1_cap"))
+        if w:
+            return round(w), "amdgpu"
+    return None, None
+
+
+def read_battery_draw():
+    """Battery discharge power in W (None while charging / unavailable)."""
+    for b in sorted(glob.glob(os.path.join(POWER_SUPPLY_ROOT, "BAT*"))):
+        if (_read(os.path.join(b, "status")) or "").lower() != "discharging":
+            continue
+        w = _microwatts(os.path.join(b, "power_now"))
+        if w is None:
+            cur, volt = _read_int(os.path.join(b, "current_now")), _read_int(os.path.join(b, "voltage_now"))
+            if cur and volt:
+                w = round(abs(cur) * volt / 1e12, 1)
+        if w is not None:
+            return abs(w)
+    return None
+
+
+def read_sensors():
+    gpu = _hwmon_by_name("amdgpu")
+    cpu = _hwmon_by_name("k10temp") or _hwmon_by_name("zenpower")
+    apu_power = None
+    if gpu:
+        apu_power = _microwatts(os.path.join(gpu, "power1_input")) or _microwatts(os.path.join(gpu, "power1_average"))
+    tdp, tdp_source = read_tdp()
+    return {
+        "cpu_temp_c": _labeled_temp(cpu, ("tctl", "tdie")),
+        "gpu_temp_c": _labeled_temp(gpu, ("edge",)),
+        "ssd_temp_c": _labeled_temp(_hwmon_by_name("nvme"), ("composite",)),
+        "tdp_w": tdp,
+        "tdp_source": tdp_source,
+        "apu_power_w": apu_power,
+        "battery_draw_w": read_battery_draw(),
+    }
 
 
 def systemctl(action, unit):
@@ -289,6 +364,7 @@ class Plugin:
             "running_as_root": os.geteuid() == 0,
             "hottest": (lambda h: f"{h[0]:.0f}°C ({h[1]})" if h[0] is not None else None)(read_hottest()),
             "safety_temp_c": round(SAFETY_TEMP_C),
+            "sensors": read_sensors(),
             "safety_trips": self.safety_trips,
             "last_safety": self.last_safety,
             "last_error": self.last_error,

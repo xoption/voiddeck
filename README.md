@@ -24,6 +24,11 @@ How it behaves:
 - If no supported fan is found, the Fan section lists the sensors it saw. Include that list when reporting a device.
 - Other fan tools (Fantastic, Handheld Daemon, and so on) will fight over the fan. Use only one at a time.
 
+## Sensors
+Shows CPU temperature (`k10temp` Tctl), GPU temperature (`amdgpu` edge), SSD temperature (`nvme` Composite, when present), the current TDP, APU power, and battery draw while unplugged.
+
+TDP is read from the kernel's firmware-attributes `ppt_pl1_spl` (for example `amd-dptc`), falling back to amdgpu's power cap. A value shows as `–` when the system doesn't expose it.
+
 Values are constants at the top of `main.py` (`FAN_PRESETS`, `SAFETY_TEMP_C`).
 
 ## Build
