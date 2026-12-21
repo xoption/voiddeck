@@ -165,7 +165,7 @@ class Plugin:
 
     # ---------- settings ----------
     def _settings_path(self):
-        return os.path.join(decky.DECKY_SETTINGS_DIR, "settings.json")
+        return os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "settings.json")
 
     def _load(self):
         try:
@@ -173,13 +173,17 @@ class Plugin:
                 s = json.load(f)
             if s.get("fan_preset") in FAN_PRESETS:
                 self.fan_preset = s["fan_preset"]
-        except (OSError, ValueError):
-            pass
+        except Exception as e:  # noqa: BLE001 - settings must never block fan control
+            if not isinstance(e, FileNotFoundError):
+                decky.logger.warning(f"loading settings failed: {e}")
 
     def _save(self):
-        os.makedirs(decky.DECKY_SETTINGS_DIR, exist_ok=True)
-        with open(self._settings_path(), "w") as f:
-            json.dump({"fan_preset": self.fan_preset}, f)
+        try:
+            os.makedirs(decky.DECKY_PLUGIN_SETTINGS_DIR, exist_ok=True)
+            with open(self._settings_path(), "w") as f:
+                json.dump({"fan_preset": self.fan_preset}, f)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.warning(f"saving settings failed: {e}")
 
     # ---------- fan ----------
     def _apply_fan(self, preset=None):
@@ -192,8 +196,8 @@ class Plugin:
             elif self.kind == "steamdeck":
                 self._apply_steamdeck(preset)
             self.last_error = None
-        except OSError as e:
-            msg = f"{preset}: {e}"
+        except Exception as e:  # noqa: BLE001
+            msg = f"{preset}: {type(e).__name__}: {e}"
             if msg != self.last_error:
                 decky.logger.error(f"applying fan preset {msg}")
             self.last_error = msg
