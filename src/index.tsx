@@ -34,6 +34,7 @@ type Status = {
     limit: number | null;
     current_limit: number | null;
     status: string | null;
+    charge_rate_w: number | null;
     capacity: number | null;
     error: string | null;
     diagnostics: string[];
@@ -211,6 +212,13 @@ function Content() {
               <PanelSectionRow>
                 <Field label="Battery" focusable={false}>
                   {`${battery.capacity}%${battery.status ? ` · ${battery.status}` : ""}`}
+                </Field>
+              </PanelSectionRow>
+            )}
+            {battery?.charge_rate_w != null && (
+              <PanelSectionRow>
+                <Field label="Charge rate" description="Power going into the battery" focusable={false}>
+                  {fmt(battery.charge_rate_w, "W")}
                 </Field>
               </PanelSectionRow>
             )}

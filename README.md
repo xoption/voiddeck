@@ -38,6 +38,7 @@ Sets the battery charge limit: **60%**, **70%**, **80%**, **90%** or **100%** (t
 
 Notes:
 - If neither method is available, the section says so and lists the battery's `charge_*` attributes and the DMI model. Include that list when reporting a device. The BIOS setting still works either way.
+- While the charger is plugged in, the section shows the **charge rate** (power going into the battery, from `power_now`). It reads 0 W while the limit holds the battery, and the status shows *Held at limit (powered by charger)*, because the Win 5 EC reports "Charging" whenever the charger is connected.
 - The chosen limit is saved and re-applied at startup and every 30 s, in case the firmware resets it after a reboot or sleep.
 - Until you pick a limit, voiddeck leaves the existing BIOS/EC setting alone. Unloading the plugin does not change the limit.
 

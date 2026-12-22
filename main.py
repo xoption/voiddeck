@@ -318,6 +318,19 @@ def battery_status(battery):
     return status
 
 
+def battery_charge_rate_w(battery):
+    """Power going into the battery in W while the charger is plugged in (0 when held), else None."""
+    if not battery or _read(os.path.join(battery, "status")) not in ("Charging", "Not charging", "Full"):
+        return None
+    pwr = _read_int(os.path.join(battery, "power_now"))
+    if pwr is None:
+        cur, volt = _read_int(os.path.join(battery, "current_now")), _read_int(os.path.join(battery, "voltage_now"))
+        if cur is None or volt is None:
+            return None
+        pwr = cur * volt / 1e6
+    return round(abs(pwr) / 1e6, 1)
+
+
 def battery_diagnostics():
     """Battery names and their charge-related attributes, for the unsupported message."""
     out = []
@@ -570,6 +583,7 @@ class Plugin:
                 "limit": self.charge_limit,
                 "current_limit": self._read_charge_limit(),
                 "status": battery_status(self.battery),
+                "charge_rate_w": battery_charge_rate_w(self.battery),
                 "capacity": _read_int(os.path.join(self.battery, "capacity")) if self.battery else None,
                 "error": self.charge_error,
                 "diagnostics": [] if self.charger else
