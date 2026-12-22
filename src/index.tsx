@@ -12,6 +12,7 @@ type Status = {
   version: string;
   hwmon_names: string[];
   running_as_root: boolean;
+  root_helper: boolean;
   last_error: string | null;
   raw_mode: number | null;
   raw_pwm: number | null;
@@ -282,6 +283,13 @@ function Content() {
             </Field>
           </PanelSectionRow>
         )}
+        {status && (
+          <PanelSectionRow>
+            <Field label="Root helper" description="Sets the fan and the charge limit" focusable={false}>
+              {status.root_helper ? "running" : "stopped"}
+            </Field>
+          </PanelSectionRow>
+        )}
         {status?.last_error && (
           <PanelSectionRow>
             <Field label="Last error" description={status.last_error} focusable={true} />
@@ -293,8 +301,9 @@ function Content() {
 }
 
 export default definePlugin(() => {
-  const safety = addEventListener<[temp: number]>("fan_safety", (temp) => {
-    toaster.toast({ title: "voiddeck", body: `${temp}°C reached, fan switched to Auto` });
+  const safety = addEventListener<[temp: number | null]>("fan_safety", (temp) => {
+    const why = temp != null ? `${temp}°C reached` : "No temperature readings";
+    toaster.toast({ title: "voiddeck", body: `${why}, fan switched to Auto` });
   });
 
   return {

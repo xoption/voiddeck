@@ -26,8 +26,8 @@ jobs:
       - name: Package plugin zip
         run: |
           mkdir -p out/voiddeck
-          cp -r dist main.py plugin.json package.json README.md LICENSE out/voiddeck/
-          rm -f out/voiddeck/dist/*.map
+          cp -r dist py_modules main.py plugin.json package.json README.md LICENSE out/voiddeck/
+          rm -rf out/voiddeck/dist/*.map out/voiddeck/py_modules/.keep
           cd out && zip -r voiddeck.zip voiddeck
       - uses: actions/upload-artifact@v4
         with:
