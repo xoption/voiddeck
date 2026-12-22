@@ -28,6 +28,7 @@ type Status = {
   };
   safety_trips: number;
   last_safety: string | null;
+  device: { gpd: boolean };
   battery: {
     supported: boolean;
     name: string | null;
@@ -209,62 +210,64 @@ function Content() {
         )}
       </CollapsibleSection>
 
-      <CollapsibleSection title="Battery Management" open={open.battery} onToggle={toggle("battery")}>
-        {battery && !battery.supported ? (
-          <PanelSectionRow>
-            <Field
-              label="Charge limit isn't available on this device"
-              description={`You can still set it in the BIOS (Battery Full Charge Settings). Details: ${battery.diagnostics.join("; ") || "no battery"}`}
-              focusable={true}
-            />
-          </PanelSectionRow>
-        ) : (
-          <>
+      {status?.device.gpd && (
+        <CollapsibleSection title="Battery Management" open={open.battery} onToggle={toggle("battery")}>
+          {battery && !battery.supported ? (
             <PanelSectionRow>
               <Field
-                label="Current limit"
-                description={battery?.limit == null ? "Not set by voiddeck (using the BIOS/EC setting)" : undefined}
-                focusable={false}
-              >
-                {fmt(battery?.current_limit, "%")}
-              </Field>
+                label="Charge limit isn't available on this device"
+                description={`You can still set it in the BIOS (Battery Full Charge Settings). Details: ${battery.diagnostics.join("; ") || "no battery"}`}
+                focusable={true}
+              />
             </PanelSectionRow>
-            {battery?.name && (
+          ) : (
+            <>
               <PanelSectionRow>
-                <Field label="Method" focusable={false}>
-                  {battery.name}
+                <Field
+                  label="Current limit"
+                  description={battery?.limit == null ? "Not set by voiddeck (using the BIOS/EC setting)" : undefined}
+                  focusable={false}
+                >
+                  {fmt(battery?.current_limit, "%")}
                 </Field>
               </PanelSectionRow>
-            )}
-            {battery?.capacity != null && (
-              <PanelSectionRow>
-                <Field label="Battery" focusable={false}>
-                  {`${battery.capacity}%${battery.status ? ` · ${battery.status}` : ""}`}
-                </Field>
-              </PanelSectionRow>
-            )}
-            {battery?.charge_rate_w != null && (
-              <PanelSectionRow>
-                <Field label="Charge rate" description="Power going into the battery" focusable={false}>
-                  {fmt(battery.charge_rate_w, "W")}
-                </Field>
-              </PanelSectionRow>
-            )}
-            {CHARGE_LIMITS.map((l) => (
-              <PanelSectionRow key={l}>
-                <ButtonItem layout="below" onClick={() => pickChargeLimit(l)}>
-                  {battery?.limit === l ? `✓ Stop at ${l}%` : `Stop at ${l}%`}
-                </ButtonItem>
-              </PanelSectionRow>
-            ))}
-            {battery?.error && (
-              <PanelSectionRow>
-                <Field label="Charge limit error" description={battery.error} focusable={true} />
-              </PanelSectionRow>
-            )}
-          </>
-        )}
-      </CollapsibleSection>
+              {battery?.name && (
+                <PanelSectionRow>
+                  <Field label="Method" focusable={false}>
+                    {battery.name}
+                  </Field>
+                </PanelSectionRow>
+              )}
+              {battery?.capacity != null && (
+                <PanelSectionRow>
+                  <Field label="Battery" focusable={false}>
+                    {`${battery.capacity}%${battery.status ? ` · ${battery.status}` : ""}`}
+                  </Field>
+                </PanelSectionRow>
+              )}
+              {battery?.charge_rate_w != null && (
+                <PanelSectionRow>
+                  <Field label="Charge rate" description="Power going into the battery" focusable={false}>
+                    {fmt(battery.charge_rate_w, "W")}
+                  </Field>
+                </PanelSectionRow>
+              )}
+              {CHARGE_LIMITS.map((l) => (
+                <PanelSectionRow key={l}>
+                  <ButtonItem layout="below" onClick={() => pickChargeLimit(l)}>
+                    {battery?.limit === l ? `✓ Stop at ${l}%` : `Stop at ${l}%`}
+                  </ButtonItem>
+                </PanelSectionRow>
+              ))}
+              {battery?.error && (
+                <PanelSectionRow>
+                  <Field label="Charge limit error" description={battery.error} focusable={true} />
+                </PanelSectionRow>
+              )}
+            </>
+          )}
+        </CollapsibleSection>
+      )}
 
       <CollapsibleSection title="About" open={open.about} onToggle={toggle("about")}>
         <PanelSectionRow>

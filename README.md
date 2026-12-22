@@ -11,7 +11,7 @@ A Decky Loader plugin with fan speed presets for SteamOS handhelds.
 ## Fan
 Six presets: **Silent** (10%), **25%**, **50%**, **75%**, **100%** of max fan speed, and **Auto** (the device's own temperature-based control).
 
-The panel has four collapsible sections: **Fan**, **Sensors**, **Battery Management** and **About**, all closed at start. Tap a section header to open or close it.
+The panel has four collapsible sections: **Fan**, **Sensors**, **Battery Management** and **About**, all closed at start. Tap a section header to open or close it. **Battery Management** only appears on GPD devices, so on a Steam Deck the plugin doesn't touch the battery settings Steam already manages.
 
 Supported fan drivers:
 - **GPD** (Win 5, Win 4, Win Mini, Win Max 2, Duo, Pocket 4) through the kernel's `gpd-fan` driver, plus other handhelds whose fan driver uses the standard hwmon `pwm1` / `pwm1_enable` interface.

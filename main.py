@@ -105,7 +105,7 @@ def read_temps():
         name = _read(os.path.join(d, "name"))
         if name not in TEMP_SENSOR_NAMES:
             continue
-        for t in glob.glob(os.path.join(d, "temp*_input")):
+        for t in sorted(glob.glob(os.path.join(d, "temp*_input"))):
             v = _read_int(t)
             if v is not None and 0 < v < 150000:
                 all_temps.append(v / 1000.0)
@@ -234,6 +234,12 @@ def dmi_model():
     return (_read("/sys/class/dmi/id/sys_vendor") or "", _read("/sys/class/dmi/id/product_name") or "")
 
 
+def is_gpd():
+    """The charge limit stays off elsewhere. On a Steam Deck, for example, Steam already has
+    its own battery charge limit, and the two would fight."""
+    return dmi_model()[0] == "GPD"
+
+
 class SysfsChargeLimit:
     def __init__(self, battery):
         self.path = os.path.join(battery, CHARGE_END_ATTR)
@@ -283,6 +289,8 @@ class GpdEcChargeLimit:
 
 def find_charge_limiter():
     """Return (backend, why_not). backend is None when no way to set the limit was found."""
+    if not is_gpd():
+        return None, "charge limit is only managed on GPD devices"
     for b in system_batteries():
         if os.path.exists(os.path.join(b, CHARGE_END_ATTR)):
             return SysfsChargeLimit(b), None
@@ -577,6 +585,7 @@ class Plugin:
             "raw_pwm": _read_int(os.path.join(self.hwmon, "pwm1")) if self.kind == "pwm" else None,
             "hwmon_path": self.hwmon,
             "hwmon_names": [(_read(os.path.join(d, "name")) or "?") for d in hwmon_dirs()],
+            "device": {"gpd": is_gpd()},
             "battery": {
                 "supported": self.charger is not None,
                 "name": self.charger.name if self.charger else None,
