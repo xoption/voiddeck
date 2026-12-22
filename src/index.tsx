@@ -142,6 +142,13 @@ function Content() {
             </Field>
           </PanelSectionRow>
         )}
+        {status?.fan_driver && (
+          <PanelSectionRow>
+            <Field label="Fan driver" focusable={false}>
+              {status.fan_driver}
+            </Field>
+          </PanelSectionRow>
+        )}
         {status?.raw_mode != null && (
           <PanelSectionRow>
             <Field label="Driver state" focusable={false}>
@@ -265,13 +272,6 @@ function Content() {
             {status?.version ? `v${status.version}` : "–"}
           </Field>
         </PanelSectionRow>
-        {status?.fan_driver && (
-          <PanelSectionRow>
-            <Field label="Fan driver" focusable={false}>
-              {status.fan_driver}
-            </Field>
-          </PanelSectionRow>
-        )}
         {status && (
           <PanelSectionRow>
             <Field label="Running as root" focusable={false}>
