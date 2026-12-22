@@ -93,7 +93,7 @@ function CollapsibleSection(props: { title: string; open: boolean; onToggle: () 
 
 function Content() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [open, setOpen] = useState<Record<SectionId, boolean>>({ fan: true, sensors: false, battery: false, about: false });
+  const [open, setOpen] = useState<Record<SectionId, boolean>>({ fan: false, sensors: false, battery: false, about: false });
   const toggle = (id: SectionId) => () => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
   useEffect(() => {
@@ -134,6 +134,20 @@ function Content() {
               </ButtonItem>
             </PanelSectionRow>
           ))
+        )}
+        {status && status.fan_driver && (
+          <PanelSectionRow>
+            <Field label={`Safety switch to Auto at ${status.safety_temp_c}°C`} description={status.last_safety ?? undefined} focusable={true}>
+              {status.safety_trips}
+            </Field>
+          </PanelSectionRow>
+        )}
+        {status?.raw_mode != null && (
+          <PanelSectionRow>
+            <Field label="Driver state" focusable={false}>
+              {`${MODE_NAMES[status.raw_mode] ?? status.raw_mode} · PWM ${status.raw_pwm ?? "?"}/255`}
+            </Field>
+          </PanelSectionRow>
         )}
       </CollapsibleSection>
 
@@ -176,6 +190,13 @@ function Content() {
           <PanelSectionRow>
             <Field label="Battery time left" description="At the average draw over the last minute" focusable={false}>
               {`~${fmtDuration(status.sensors.battery_time_min)}`}
+            </Field>
+          </PanelSectionRow>
+        )}
+        {status?.hottest && (
+          <PanelSectionRow>
+            <Field label="Hottest sensor" focusable={false}>
+              {status.hottest}
             </Field>
           </PanelSectionRow>
         )}
@@ -251,31 +272,10 @@ function Content() {
             </Field>
           </PanelSectionRow>
         )}
-        {status?.raw_mode != null && (
-          <PanelSectionRow>
-            <Field label="Driver state" focusable={false}>
-              {`${MODE_NAMES[status.raw_mode] ?? status.raw_mode} · PWM ${status.raw_pwm ?? "?"}/255`}
-            </Field>
-          </PanelSectionRow>
-        )}
         {status && (
           <PanelSectionRow>
             <Field label="Running as root" focusable={false}>
               {status.running_as_root ? "yes" : "no"}
-            </Field>
-          </PanelSectionRow>
-        )}
-        {status?.hottest && (
-          <PanelSectionRow>
-            <Field label="Hottest sensor" focusable={false}>
-              {status.hottest}
-            </Field>
-          </PanelSectionRow>
-        )}
-        {status && status.fan_driver && (
-          <PanelSectionRow>
-            <Field label={`Safety switch to Auto at ${status.safety_temp_c}°C`} description={status.last_safety ?? undefined} focusable={true}>
-              {status.safety_trips}
             </Field>
           </PanelSectionRow>
         )}
