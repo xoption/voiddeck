@@ -253,6 +253,13 @@ function Content() {
                   </Field>
                 </PanelSectionRow>
               )}
+              <PanelSectionRow>
+                <Field
+                  label="Changes take a moment"
+                  description="After you change the limit, the charge rate may take a bit to update while the charger and battery renegotiate."
+                  focusable={true}
+                />
+              </PanelSectionRow>
               {CHARGE_LIMITS.map((l) => (
                 <PanelSectionRow key={l}>
                   <ButtonItem layout="below" onClick={() => pickChargeLimit(l)}>
