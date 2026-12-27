@@ -46,7 +46,7 @@ Notes:
 ## Button Mapping
 Changes what every button of a GPD controller does, in the controller itself. This is [decky-openwincontrols](https://github.com/xoption/decky-openwincontrols) built into voiddeck; the protocol comes from [OpenWinControls](https://github.com/OpenWinControls/OpenWinControls) and [libOpenWinControls](https://github.com/OpenWinControls/libOpenWinControls).
 
-> **Not yet confirmed on a real device.** It is tested against a simulated controller only. Use **Try it** first.
+> **Tried on a real GPD Win 5 only.** On the other devices, both the mapping and the button maps are untested on hardware. Use **Try it** first.
 
 | Device | Board | Protocol |
 | --- | --- | --- |
