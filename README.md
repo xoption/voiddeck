@@ -63,7 +63,17 @@ Changes what every button of a GPD controller does, in the controller itself. Th
 - **Settings**: vibration, and stick dead zones and shoulder LEDs on the devices that have them.
 - **Profiles**: save and load mappings, in the same format as OpenWinControls, and download [community profiles](https://github.com/OpenWinControls/CommunityProfiles).
 
-How it behaves:
+### GPD Win 5 button map
+Blue buttons can be mapped, and carry the names used in the editor. Grey ones can't be mapped.
+
+![GPD Win 5 front, top and back, with every button that can be mapped labeled](assets/gpd-win5-button-map.png)
+
+- Some names differ from the markings on the device: **Select** is marked BACK, **L1** and **R1** are LB and RB, and **L2** and **R2** are LT and RT.
+- **R5** is the controller/mouse switch button to the right of the screen (according to the OpenWinControls changelog), although the editor lists it under **Back buttons**. Whether it still switches modes once it is mapped isn't confirmed yet.
+- The right stick's directions can only be mapped in gamepad mode. In keyboard and mouse mode the stick is the mouse.
+- L4, R4 and R5 have one mapping each, not one per mode.
+
+### How it behaves
 - **Try it** (V2) writes to the controller's temporary memory, which is lost on sleep or reboot. **Save permanently** writes to its flash. V1 devices only have the second.
 - The controller is only read when you open the editor, and only written when you press a button that says so.
 - The first time you open the editor, voiddeck saves the mapping it finds as the profile *Before voiddeck*. Profiles hold mappings only, not vibration, dead zones or LEDs.
