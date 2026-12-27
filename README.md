@@ -64,6 +64,8 @@ Changes what every button of a GPD controller does, in the controller itself. Th
 - **Profiles**: save and load mappings, in the same format as OpenWinControls, and download [community profiles](https://github.com/OpenWinControls/CommunityProfiles).
 
 ### GPD Win 5 button map
+On the Win 5, the **wireView** section under **Button Mapping** shows this picture. Select it to see it full screen.
+
 Blue buttons can be mapped, and carry the names used in the editor. Grey ones can't be mapped.
 
 ![GPD Win 5 front, top and back, with every button that can be mapped labeled](assets/gpd-win5-button-map.png)

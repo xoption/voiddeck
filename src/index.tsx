@@ -3,6 +3,7 @@ import { addEventListener, callable, definePlugin, removeEventListener, routerHo
 import { ReactNode, useEffect, useState } from "react";
 import { FaChevronDown, FaChevronRight, FaFan } from "react-icons/fa";
 import { Editor } from "./controller/Editor";
+import { WIRE_VIEW_ROUTE, WireView, WireViewSection, hasWireView } from "./controller/WireView";
 
 const MAPPING_ROUTE = "/voiddeck/buttons";
 
@@ -294,6 +295,7 @@ function Content() {
               Open button mapping
             </ButtonItem>
           </PanelSectionRow>
+          {hasWireView(status.device.controller) && <WireViewSection />}
         </CollapsibleSection>
       )}
 
@@ -329,6 +331,7 @@ function Content() {
 
 export default definePlugin(() => {
   routerHook.addRoute(MAPPING_ROUTE, () => <Editor />, { exact: true });
+  routerHook.addRoute(WIRE_VIEW_ROUTE, () => <WireView />, { exact: true });
 
   const safety = addEventListener<[temp: number | null]>("fan_safety", (temp) => {
     const why = temp != null ? `${temp}°C reached` : "No temperature readings";
@@ -343,6 +346,7 @@ export default definePlugin(() => {
     onDismount() {
       removeEventListener("fan_safety", safety);
       routerHook.removeRoute(MAPPING_ROUTE);
+      routerHook.removeRoute(WIRE_VIEW_ROUTE);
     },
   };
 });
