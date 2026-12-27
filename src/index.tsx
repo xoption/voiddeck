@@ -3,7 +3,7 @@ import { addEventListener, callable, definePlugin, removeEventListener, routerHo
 import { ReactNode, useEffect, useState } from "react";
 import { FaChevronDown, FaChevronRight, FaFan } from "react-icons/fa";
 import { Editor } from "./controller/Editor";
-import { WIRE_VIEW_ROUTE, WireView, WireViewSection, hasWireView } from "./controller/WireView";
+import { WIRE_VIEW_ROUTE, WireView, WireViewSection } from "./controller/WireView";
 
 const MAPPING_ROUTE = "/voiddeck/buttons";
 
@@ -295,7 +295,7 @@ function Content() {
               Open button mapping
             </ButtonItem>
           </PanelSectionRow>
-          {hasWireView(status.device.controller) && <WireViewSection />}
+          <WireViewSection device={status.device.controller} />
         </CollapsibleSection>
       )}
 

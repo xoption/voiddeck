@@ -455,5 +455,20 @@ class FrontendKeymapTests(unittest.TestCase):
         self.assertEqual(sorted(missing), [], "firmware keys not reachable from the on-screen keyboard")
 
 
+class WireViewTest(unittest.TestCase):
+    """Every supported device must have a button map picture."""
+
+    def test_every_device_has_a_picture(self):
+        root = os.path.join(os.path.dirname(__file__), "..")
+        with open(os.path.join(root, "src", "controller", "WireView.tsx"), encoding="utf-8") as f:
+            source = f.read()
+
+        images = dict(re.findall(r'^import (\w+) from "\.\./\.\./(assets/[^"]+)";$', source, re.M))
+        pictures = dict(re.findall(r'^  "(GPD [^"]+)": (\w+),$', source, re.M))
+        self.assertEqual(set(pictures), {p.name for p in PRODUCTS.values()})
+        for name, image in pictures.items():
+            self.assertTrue(os.path.isfile(os.path.join(root, images[image])), name)
+
+
 if __name__ == "__main__":
     unittest.main()

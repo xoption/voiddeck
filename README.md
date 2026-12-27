@@ -63,17 +63,60 @@ Changes what every button of a GPD controller does, in the controller itself. Th
 - **Settings**: vibration, and stick dead zones and shoulder LEDs on the devices that have them.
 - **Profiles**: save and load mappings, in the same format as OpenWinControls, and download [community profiles](https://github.com/OpenWinControls/CommunityProfiles).
 
-### GPD Win 5 button map
-On the Win 5, the **wireView** section under **Button Mapping** shows this picture. Select it to see it full screen.
+### Button maps
+The **wireView** section under **Button Mapping** shows the map for the device you are using. Select it to see it full screen.
 
-Blue buttons can be mapped, and carry the names used in the editor. Grey ones can't be mapped.
+Blue buttons can be mapped, and carry the names used in the editor. Grey ones can't be mapped. L4, R4 and R5 have one mapping each, not one per mode.
 
-![GPD Win 5 front, top and back, with every button that can be mapped labeled](assets/gpd-win5-button-map.png)
+#### GPD Win 5
+![GPD Win 5 with every button that can be mapped labeled](assets/gpd-win5-button-map.png)
 
 - Some names differ from the markings on the device: **Select** is marked BACK, **L1** and **R1** are LB and RB, and **L2** and **R2** are LT and RT.
 - **R5** is the controller/mouse switch button to the right of the screen (according to the OpenWinControls changelog), although the editor lists it under **Back buttons**. Whether it still switches modes once it is mapped isn't confirmed yet.
 - The right stick's directions can only be mapped in gamepad mode. In keyboard and mouse mode the stick is the mouse.
-- L4, R4 and R5 have one mapping each, not one per mode.
+
+<details>
+<summary>GPD Win 4</summary>
+
+![GPD Win 4 with every button that can be mapped labeled](assets/gpd-win4-button-map.png)
+
+</details>
+
+<details>
+<summary>GPD Win Mini (2024)</summary>
+
+**L4** and **R4** are above the keyboard, not on the back.
+
+![GPD Win Mini (2024) with every button that can be mapped labeled](assets/gpd-win-mini-2024-button-map.png)
+
+</details>
+
+<details>
+<summary>GPD Win Mini (2025)</summary>
+
+The buttons are in the same places as on the 2024 model, but gamepad mode can be mapped too.
+
+![GPD Win Mini (2025) with every button that can be mapped labeled](assets/gpd-win-mini-2025-button-map.png)
+
+</details>
+
+<details>
+<summary>GPD Win Max 2 (2022 / 2025)</summary>
+
+**L4** and **R4** are on the underside, near the rear corners.
+
+![GPD Win Max 2 (2022 / 2025) with every button that can be mapped labeled](assets/gpd-win-max2-button-map.png)
+
+</details>
+
+<details>
+<summary>GPD Win Max 3</summary>
+
+**R5** is the button marked MODE, and **Select** is marked BACK. **L4**, **R4** and **R5** are above the keyboard, not on the back.
+
+![GPD Win Max 3 with every button that can be mapped labeled](assets/gpd-win-max3-button-map.png)
+
+</details>
 
 ### How it behaves
 - **Try it** (V2) writes to the controller's temporary memory, which is lost on sleep or reboot. **Save permanently** writes to its flash. V1 devices only have the second.

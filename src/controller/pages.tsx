@@ -46,6 +46,18 @@ export function XinputPage() {
 // Back buttons
 // ---------------------------------------------------------------------------------------------
 
+/** R5 has no "R5" marking on either device that has it, so say which button it is. */
+const R5_BUTTON: Record<string, string> = {
+  "GPD Win 5": "mode switch button",
+  "GPD Win Max 3": "MODE button",
+};
+
+function useButtonLabel(name: string) {
+  const { device } = useMapping();
+  const where = name === "R5" && device && R5_BUTTON[device.name];
+  return where ? `${name} (${where})` : name;
+}
+
 function MsSlider(props: { label: string; value: number; onChange: (v: number) => void }) {
   return (
     <SliderField
@@ -63,13 +75,15 @@ function MsSlider(props: { label: string; value: number; onChange: (v: number) =
 }
 
 function BackButtonV1({ bb, index }: { bb: BackButtonCfg; index: number }) {
+  const label = useButtonLabel(bb.name);
+
   return (
-    <PanelSection title={`${bb.name}: macro of up to 3 keys`}>
+    <PanelSection title={`${label}: macro of up to 3 keys`}>
       {bb.slots.map((slot, i) => (
         <div key={i}>
           <KeyRow
             label={`Key ${i + 1}`}
-            title={`${bb.name} · key ${i + 1}`}
+            title={`${label} · key ${i + 1}`}
             mode="keyboard"
             value={slot.key}
             onPick={(key) => edit((c) => void (c.backButtons[index].slots[i].key = key))}
@@ -83,10 +97,11 @@ function BackButtonV1({ bb, index }: { bb: BackButtonCfg; index: number }) {
 }
 
 function BackButtonV2({ bb, index }: { bb: BackButtonCfg; index: number }) {
+  const label = useButtonLabel(bb.name);
   const active = bb.active ?? 0;
 
   return (
-    <PanelSection title={`${bb.name}: up to 32 chained keys`}>
+    <PanelSection title={`${label}: up to 32 chained keys`}>
       <SliderField
         label="Active slots"
         description="Single click = 1 slot. A shortcut = one slot per key."
@@ -101,7 +116,7 @@ function BackButtonV2({ bb, index }: { bb: BackButtonCfg; index: number }) {
         <div key={i} style={{ marginTop: 6 }}>
           <KeyRow
             label={`Slot ${i + 1}`}
-            title={`${bb.name} · slot ${i + 1}`}
+            title={`${label} · slot ${i + 1}`}
             mode="mixed"
             value={slot.key}
             onPick={(key) => edit((c) => void (c.backButtons[index].slots[i].key = key))}
