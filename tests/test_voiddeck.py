@@ -5,6 +5,7 @@
 Works without root too; the privilege test is skipped then.
 """
 import asyncio
+import functools
 import importlib.util
 import json
 import logging
@@ -14,11 +15,17 @@ import pwd
 import shutil
 import sys
 import tempfile
+import time
 import types
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 IS_ROOT = os.geteuid() == 0
+sys.path[:0] = [str(ROOT / "py_modules"), str(ROOT / "tests")]
+
+from fake_controller import FakeV2  # noqa: E402
+from owc import controller, helper, library  # noqa: E402
+
 USER = "nobody" if IS_ROOT else pwd.getpwuid(os.geteuid()).pw_name
 
 
@@ -73,6 +80,23 @@ class FakeDevice:
     @property
     def limit(self):
         return (self.dir / "ec_io").read_bytes()[0x1D]
+
+
+def connect_controller(dev, stuck=False):
+    """Give the root helper a simulated Win 5 controller; "controller" holds its flash and memory write counts."""
+    controller._real_sleep = lambda s: None
+
+    class Transport(FakeV2):
+        def send_feature_report(self, data):
+            if stuck:
+                time.sleep(3)
+            super().send_feature_report(data)
+
+        def close(self):
+            dev.write("controller", f"{self.flashes} {self.mem_writes}")
+
+    transport = Transport()
+    dev.root.ControllerHelper = functools.partial(helper.ControllerHelper, open_transport=lambda pid: transport)
 
 
 async def until(check, seconds=5.0):
@@ -265,6 +289,59 @@ class PluginTest(unittest.TestCase):
         self.assertEqual((await plugin.get_status())["battery"]["current_limit"], 80)
 
     @in_plugin
+    async def test_button_mapping(self, dev):
+        connect_controller(dev)
+        main, plugin = await start(dev)
+        self.assertEqual((await plugin.get_status())["device"], {"gpd": True, "controller": "GPD Win 5"})
+        config = (await plugin.load_mapping())["config"]
+        self.assertEqual((await plugin.list_profiles())["profiles"], ["Before voiddeck"])
+
+        config["buttons"]["X_A"] = "BTN_B"
+        config["backButtons"][2]["slots"][0].update(key="F5", hold=100)
+        self.assertTrue((await plugin.apply_mapping(config, False))["ok"])
+        self.assertEqual(await self.stored(dev), (0, 1))  # tried: in memory only
+        self.assertEqual((await plugin.load_mapping())["config"], config)
+        self.assertTrue((await plugin.apply_mapping(config, True))["ok"])
+        self.assertEqual(await self.stored(dev), (1, 2))
+
+        for bad, permanent in (({}, True), (None, True), (config, 1), ({**config, "rumble": "max"}, True)):
+            self.assertFalse((await plugin.apply_mapping(bad, permanent))["ok"])
+        self.assertEqual(await self.stored(dev), (1, 2))
+
+        old = await plugin.load_profile("Before voiddeck", config)
+        self.assertEqual((old["config"]["buttons"]["X_A"], old["warnings"]), ("BTN_A", []))
+        self.assertTrue((await plugin.reset_mapping())["ok"])
+        self.assertTrue((await plugin.get_mapping_log())["log"])
+        await plugin._unload()
+        self.assertFalse((await plugin.load_mapping())["ok"])
+
+    async def stored(self, dev):
+        return tuple(int(n) for n in dev.read("controller").split())
+
+    @in_plugin
+    async def test_stuck_controller_does_not_hold_up_the_fan(self, dev):
+        connect_controller(dev, stuck=True)
+        main, plugin = await start(dev)
+        loading = asyncio.ensure_future(plugin.load_mapping())
+        await asyncio.sleep(0.1)
+        self.assertTrue(await asyncio.wait_for(plugin.set_fan_preset("50"), 1))
+        self.assertEqual(dev.fan, ("1", "128"))
+        self.assertFalse(loading.done())
+        await plugin._unload()
+        self.assertEqual(dev.fan[0], "2")
+        loading.cancel()
+
+    @in_plugin
+    async def test_no_button_mapping_on_other_devices(self, dev):
+        dev.write("dmi/sys_vendor", "Valve")
+        dev.write("dmi/product_name", "Jupiter")
+        main, plugin = await start(dev)
+        self.assertIsNone(main.CONTROLLER_SOCKET)
+        self.assertEqual((await plugin.get_status())["device"], {"gpd": False, "controller": None})
+        self.assertFalse((await plugin.load_mapping())["ok"])
+        self.assertTrue(await plugin.set_fan_preset("50"))
+
+    @in_plugin
     async def test_settings_do_not_follow_links(self, dev):
         main, _ = await start(dev, interval=60)
         victim, settings = dev.dir / "settings/victim", dev.dir / "settings/settings.json"
@@ -273,6 +350,45 @@ class PluginTest(unittest.TestCase):
         main.BACKEND.save()
         self.assertEqual(victim.read_text(), "important")
         self.assertFalse(settings.is_symlink())
+
+
+class LibraryTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.config = {"type": 2, "buttons": {"KBD_A": "B"}, "backButtons": []}
+
+    def test_names_cannot_leave_the_folder(self):
+        lib = library.Library(str(self.dir / "profiles"))
+        for bad in ("../evil", "..", "a/b", "", " x", ".hidden", "x" * 80, "x\n", None, 5):
+            for action in (lambda: lib.save(bad, self.config), lambda: lib.load(bad, self.config), lambda: lib.delete(bad)):
+                with self.assertRaises(library.LibraryError):
+                    action()
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_backup_is_only_made_once(self):
+        lib = library.Library(str(self.dir / "profiles"))
+        lib.back_up_once(self.config)
+        lib.back_up_once({**self.config, "buttons": {"KBD_A": "C"}})
+        self.assertEqual(lib.load(library.BACKUP_NAME, self.config)["config"]["buttons"], {"KBD_A": "B"})
+        lib.delete(library.BACKUP_NAME)
+        lib.back_up_once(self.config)
+        self.assertEqual(lib.names(), [])
+
+    def test_community_profiles(self):
+        urls = []
+
+        def fetch(url):
+            urls.append(url)
+            return b"2026-08-16\nv1/other\nv2/zelda\nv2/a/b\nv2/..\n" if url == library.COMMUNITY_DB_URL else b"MAPPING_TYPE: 2\nA: ENTER\n"
+
+        lib = library.Library(str(self.dir), fetch)
+        self.assertEqual(lib.community_names(2), ["zelda"])
+        self.assertEqual(lib.community_load(2, "zelda", self.config)["config"]["buttons"], {"KBD_A": "ENTER"})
+        self.assertTrue(urls[-1].endswith("/main/v2/zelda.yaml"))
+        for ctype, name in ((2, "../x"), (3, "zelda"), ("../2", "zelda")):
+            with self.assertRaises(library.LibraryError):
+                lib.community_load(ctype, name, self.config)
 
 
 class RootHelperTest(unittest.TestCase):

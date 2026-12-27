@@ -6,12 +6,12 @@
    `https://github.com/xoption/voiddeck/releases/latest/download/voiddeck.zip`
 3. Confirm the install. voiddeck appears in the Decky plugin list.
 
-A Decky Loader plugin with fan speed presets for SteamOS handhelds.
+A Decky Loader plugin with fan speed presets for SteamOS handhelds, plus a battery charge limit and button mapping on GPD devices.
 
 ## Fan
 Six presets: **Silent** (10%), **25%**, **50%**, **75%**, **100%** of max fan speed, and **Auto** (the device's own temperature-based control).
 
-The panel has four collapsible sections: **Fan**, **Sensors**, **Battery Management** and **About**, all closed at start. Tap a section header to open or close it. **Battery Management** only appears on GPD devices, so on a Steam Deck the plugin doesn't touch the battery settings Steam already manages.
+The panel has five collapsible sections: **Fan**, **Sensors**, **Battery Management**, **Button Mapping** and **About**, all closed at start. Tap a section header to open or close it. **Button Mapping** only appears on the GPD devices listed under it, and **Battery Management** only on GPD devices, so on a Steam Deck the plugin doesn't touch the battery settings Steam already manages.
 
 Supported fan drivers:
 - **GPD** (Win 5, Win 4, Win Mini, Win Max 2, Duo, Pocket 4) through the kernel's `gpd-fan` driver, plus OneXPlayer and AYANEO handhelds whose kernel driver uses the standard hwmon `pwm1` / `pwm1_enable` interface. Only the drivers listed in `PWM_NAMES` are used; any other fan chip is left alone.
@@ -43,14 +43,44 @@ Notes:
 - The chosen limit is saved and re-applied at startup and every 30 s, in case the firmware resets it after a reboot or sleep.
 - Until you pick a limit, voiddeck leaves the existing BIOS/EC setting alone. Unloading the plugin does not change the limit.
 
+## Button Mapping
+Changes what every button of a GPD controller does, in the controller itself. This is [decky-openwincontrols](https://github.com/xoption/decky-openwincontrols) built into voiddeck; the protocol comes from [OpenWinControls](https://github.com/OpenWinControls/OpenWinControls) and [libOpenWinControls](https://github.com/OpenWinControls/libOpenWinControls).
+
+> **Not yet confirmed on a real device.** It is tested against a simulated controller only. Use **Try it** first.
+
+| Device | Board | Protocol |
+| --- | --- | --- |
+| GPD Win 5 | G1618-05 | V2 |
+| GPD Win Mini (2025) | G1617-02 / G1617-02-L | V2 |
+| GPD Win Max 3 | G1638-01 | V2 |
+| GPD Win 4 | G1618-04 | V1 |
+| GPD Win Mini (2024) | G1617-01 | V1 |
+| GPD Win Max 2 (2022 / 2025) | G1619-04 / G1619-05 | V1 |
+
+**Open button mapping** opens a full-screen editor with an on-screen keyboard:
+- **Keyboard & mouse** and, on V2, **Gamepad (Xinput)**: one key for each button in that mode.
+- **Back buttons**: macros for L4, R4 and (Win 5, Max 3) R5, with up to 32 keys on V2 and 3 on V1.
+- **Settings**: vibration, and stick dead zones and shoulder LEDs on the devices that have them.
+- **Profiles**: save and load mappings, in the same format as OpenWinControls, and download [community profiles](https://github.com/OpenWinControls/CommunityProfiles).
+
+How it behaves:
+- **Try it** (V2) writes to the controller's temporary memory, which is lost on sleep or reboot. **Save permanently** writes to its flash. V1 devices only have the second.
+- The controller is only read when you open the editor, and only written when you press a button that says so.
+- The first time you open the editor, voiddeck saves the mapping it finds as the profile *Before voiddeck*. Profiles hold mappings only, not vibration, dead zones or LEDs.
+- **Restore controller configuration** (under **Controller**) writes a known working configuration. It is for a controller whose memory was corrupted, and it replaces every mapping.
+- Known firmware bugs, from OpenWinControls: mouse actions on back buttons only work after switching to mouse mode once, and L2 and R2 may ignore their key in keyboard mode on V2.
+- The separate OpenWinControls plugin isn't needed next to this.
+
+## Development notes
 `SAFETY_TEMP_C` is at the top of `main.py`, and `FAN_PRESETS` at the top of `py_modules/voiddeck_root.py`.
 
 ## Root access
-Setting the fan and the charge limit needs root, so Decky starts voiddeck as root. At startup voiddeck splits in two:
-- **The plugin** (`main.py`) permanently switches to the normal user. It runs the panel, sensors, settings and safety check.
-- **The root helper** (`py_modules/voiddeck_root.py`) accepts only a fan preset or an approved charge limit, plus requests to read what it found. It finds the files to write by itself and never takes a path or a command from the plugin.
+Setting the fan, the charge limit and the button mapping needs root, so Decky starts voiddeck as root. At startup voiddeck splits up:
+- **The plugin** (`main.py`) permanently switches to the normal user. It runs the panel, sensors, settings, profiles, downloads and safety check.
+- **The fan helper** (`py_modules/voiddeck_root.py`) accepts only a fan preset or an approved charge limit, plus requests to read what it found. It finds the files to write by itself and never takes a path or a command from the plugin.
+- **The controller helper** (`py_modules/owc/helper.py`), only on devices with button mapping, reads the controller and writes changes to it after checking every value (`py_modules/owc/changes.py`). It is a process of its own, so a stuck controller can't hold up the fan's safety switch.
 
-The helper puts the fan back on Auto by itself if the plugin exits, crashes or stops sending the preset for 10 s.
+The fan helper puts the fan back on Auto by itself if the plugin exits, crashes or stops sending the preset for 10 s.
 
 ## Build
 ```
@@ -58,7 +88,12 @@ pnpm install
 pnpm build
 ```
 
-Test the backend against a fake device, with the real root helper:
+Test the backend against a fake device, with the real root helpers:
 ```
 sudo python3 -m unittest discover tests
 ```
+
+`python tools/gen_keymaps.py <libOpenWinControls>/src` regenerates the key tables and reset data from upstream.
+
+## License
+GPL-3.0-or-later (`LICENSE`), because the button mapping in `py_modules/owc` and `src/controller` is ported from OpenWinControls and libOpenWinControls, Copyright (C) 2026 kylon. The rest of voiddeck was published under the BSD 3-Clause license, whose notice is kept in `LICENSE.BSD-3-Clause`.

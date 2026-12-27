@@ -1,7 +1,10 @@
-import { ButtonItem, DialogButton, Field, PanelSection, PanelSectionRow, staticClasses } from "@decky/ui";
-import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
+import { ButtonItem, DialogButton, Field, Navigation, PanelSection, PanelSectionRow, staticClasses } from "@decky/ui";
+import { addEventListener, callable, definePlugin, removeEventListener, routerHook, toaster } from "@decky/api";
 import { ReactNode, useEffect, useState } from "react";
 import { FaChevronDown, FaChevronRight, FaFan } from "react-icons/fa";
+import { Editor } from "./controller/Editor";
+
+const MAPPING_ROUTE = "/voiddeck/buttons";
 
 type Status = {
   fan_supported: boolean;
@@ -29,7 +32,7 @@ type Status = {
   };
   safety_trips: number;
   last_safety: string | null;
-  device: { gpd: boolean };
+  device: { gpd: boolean; controller: string | null };
   battery: {
     supported: boolean;
     name: string | null;
@@ -64,7 +67,7 @@ const PRESETS: { id: string; label: string }[] = [
   { id: "auto", label: "Auto" },
 ];
 
-type SectionId = "fan" | "sensors" | "battery" | "about";
+type SectionId = "fan" | "sensors" | "battery" | "buttons" | "about";
 
 function CollapsibleSection(props: { title: string; open: boolean; onToggle: () => void; children: ReactNode }) {
   return (
@@ -95,7 +98,7 @@ function CollapsibleSection(props: { title: string; open: boolean; onToggle: () 
 
 function Content() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [open, setOpen] = useState<Record<SectionId, boolean>>({ fan: false, sensors: false, battery: false, about: false });
+  const [open, setOpen] = useState<Record<SectionId, boolean>>({ fan: false, sensors: false, battery: false, buttons: false, about: false });
   const toggle = (id: SectionId) => () => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
   useEffect(() => {
@@ -277,6 +280,23 @@ function Content() {
         </CollapsibleSection>
       )}
 
+      {status?.device.controller && (
+        <CollapsibleSection title="Button Mapping" open={open.buttons} onToggle={toggle("buttons")}>
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              description={`Choose what each button on the ${status.device.controller} does`}
+              onClick={() => {
+                Navigation.CloseSideMenus();
+                Navigation.Navigate(MAPPING_ROUTE);
+              }}
+            >
+              Open button mapping
+            </ButtonItem>
+          </PanelSectionRow>
+        </CollapsibleSection>
+      )}
+
       <CollapsibleSection title="About" open={open.about} onToggle={toggle("about")}>
         <PanelSectionRow>
           <Field label="Version" focusable={false}>
@@ -292,7 +312,7 @@ function Content() {
         )}
         {status && (
           <PanelSectionRow>
-            <Field label="Root helper" description="Sets the fan and the charge limit" focusable={false}>
+            <Field label="Fan helper" description="Sets the fan and the charge limit, as root" focusable={false}>
               {status.root_helper ? "running" : "stopped"}
             </Field>
           </PanelSectionRow>
@@ -308,6 +328,8 @@ function Content() {
 }
 
 export default definePlugin(() => {
+  routerHook.addRoute(MAPPING_ROUTE, () => <Editor />, { exact: true });
+
   const safety = addEventListener<[temp: number | null]>("fan_safety", (temp) => {
     const why = temp != null ? `${temp}°C reached` : "No temperature readings";
     toaster.toast({ title: "voiddeck", body: `${why}, fan switched to Auto` });
@@ -320,6 +342,7 @@ export default definePlugin(() => {
     icon: <FaFan />,
     onDismount() {
       removeEventListener("fan_safety", safety);
+      routerHook.removeRoute(MAPPING_ROUTE);
     },
   };
 });

@@ -1,9 +1,10 @@
-"""voiddeck's root helper: the only code that keeps root.
+"""voiddeck's root helper for the fan and the charge limit.
 
-Decky starts the whole plugin as root. split_off() forks this helper, then permanently
-drops the plugin itself to the normal user. The two talk over a private socket pair, one
-JSON object per line. The helper accepts four operations and never takes a path, a command
-or a raw value from the plugin:
+Decky starts the whole plugin as root. split_off() forks this helper, and on supported GPD
+devices a second one for the button mapping (owc/helper.py), then permanently drops the
+plugin itself to the normal user. Only the helpers keep root. Each talks to the plugin over
+a private socket pair, one JSON object per line. This helper accepts
+four operations and never takes a path, a command or a raw value from the plugin:
 
     {"op": "info"}                      what was found on this device
     {"op": "fan", "preset": <preset>}   one of FAN_PRESETS
@@ -24,6 +25,9 @@ import signal
 import socket
 import subprocess
 import time
+
+from owc.devices import find_product
+from owc.helper import ControllerHelper
 
 # Preset id -> fraction of max fan speed. "auto" hands control back to the firmware/OS.
 FAN_PRESETS = {
@@ -226,6 +230,12 @@ def dmi_model():
     return (read_text(os.path.join(DMI_ROOT, "sys_vendor")) or "", read_text(os.path.join(DMI_ROOT, "product_name")) or "")
 
 
+def controller_product():
+    """The GPD device whose buttons can be remapped (see owc/devices.py), or None."""
+    vendor, product = dmi_model()
+    return find_product(vendor, read_text(os.path.join(DMI_ROOT, "board_name")) or "", product)
+
+
 def is_gpd():
     """The charge limit stays off elsewhere. On a Steam Deck, for example, Steam already has
     its own battery charge limit, and the two would fight."""
@@ -399,8 +409,8 @@ class Helper:
                 time.sleep(RETRY_S)
 
 
-def _helper_main(sock):
-    # Only the plugin going away stops the helper, so it can always release the fan.
+def _helper_main(sock, helper_class, *args):
+    # Only the plugin going away stops a helper, so it can always release the fan.
     signal.set_wakeup_fd(-1)
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(s, signal.SIG_IGN)
@@ -414,24 +424,36 @@ def _helper_main(sock):
     os.set_inheritable(fd, False)  # not for modprobe or systemctl
     os.chdir("/")
     os.environ.clear()
-    Helper().run(socket.socket(fileno=fd))
+    helper_class(*args).run(socket.socket(fileno=fd))
 
 
-def split_off(user):
-    """Fork the helper, then drop this process to `user` for good. Returns the plugin's socket."""
+def _fork_helper(helper_class, *args):
+    """Start a helper in its own process. Returns the plugin's end of the socket."""
     ours, theirs = socket.socketpair()
     pid = os.fork()
     if pid == 0:
         try:
             ours.close()
-            _helper_main(theirs)
+            _helper_main(theirs, helper_class, *args)
         finally:
             os._exit(0)
     theirs.close()
+    return ours
+
+
+def split_off(user):
+    """Fork the helpers, then drop this process to `user` for good.
+
+    Returns the plugin's sockets to the fan helper and to the controller helper, which is None
+    when this device's buttons can't be remapped.
+    """
+    fan = _fork_helper(Helper)
+    product = controller_product()
+    controller = _fork_helper(ControllerHelper, product) if product else None
     if os.geteuid() == 0:
         u = pwd.getpwnam(user)
         os.initgroups(u.pw_name, u.pw_gid)
         os.setresgid(u.pw_gid, u.pw_gid, u.pw_gid)
         os.setresuid(u.pw_uid, u.pw_uid, u.pw_uid)
         os.environ.update(HOME=u.pw_dir, USER=u.pw_name)
-    return ours
+    return fan, controller

@@ -5,13 +5,15 @@ import os
 import tempfile
 
 import decky
-from voiddeck_root import (CHARGE_LIMITS, FAN_PRESETS, POWER_SUPPLY_ROOT, dmi_model, hwmon_dirs, is_gpd, read_int,
-                           read_text, split_off, system_batteries)
+from owc.library import Library, LibraryError
+from voiddeck_root import (CHARGE_LIMITS, FAN_PRESETS, POWER_SUPPLY_ROOT, controller_product, dmi_model, hwmon_dirs,
+                           is_gpd, read_int, read_text, split_off, system_batteries)
 
-# Decky starts this file as root. From here on only the helper in py_modules/voiddeck_root.py
-# has root, and it only sets a fan preset or an approved charge limit. Everything below runs
-# as the normal user. This must stay ahead of anything that reads input or saves files.
-HELPER_SOCKET = split_off(decky.DECKY_USER)
+# Decky starts this file as root. From here on only the helpers have root: the one in
+# py_modules/voiddeck_root.py only sets a fan preset or an approved charge limit, and the one in
+# py_modules/owc/helper.py (GPD devices only) only writes checked button mappings to the
+# controller. Everything below runs as the normal user. This must stay ahead of anything that reads input or saves files.
+HELPER_SOCKET, CONTROLLER_SOCKET = split_off(decky.DECKY_USER)
 
 # If any CPU/GPU temperature reaches this on a manual preset, switch back to Auto.
 SAFETY_TEMP_C = 90.0
@@ -184,7 +186,7 @@ def read_sensors():
 
 
 class HelperClient:
-    """Sends requests to the root helper, one at a time."""
+    """Sends requests to a root helper, one at a time."""
 
     def __init__(self, sock):
         sock.setblocking(False)
@@ -229,6 +231,52 @@ class HelperClient:
     def close(self):
         self.alive = False
         self._sock.close()
+
+
+class ButtonMapping:
+    """The controller's button mapping, through its own root helper, and the saved profiles.
+
+    Every method returns {"ok": True, ...} or {"ok": False, "error": ...} for the editor.
+    """
+
+    def __init__(self, sock):
+        self.helper = HelperClient(sock) if sock else None
+        product = controller_product() if sock else None
+        self.device_name = product.name if product else None
+        self.library = Library(os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "profiles"))
+
+    async def ask(self, op, **args):
+        if not self.helper:
+            return {"ok": False, "error": "button mapping isn't available on this device"}
+        try:
+            reply = await self.helper.request(op, **args)
+        except OSError as e:
+            decky.logger.error(f"controller {op} failed: {e}")
+            return {"ok": False, "error": str(e)}
+        if op in ("apply", "reset"):
+            decky.logger.info(f"controller {op} done" + (f" (permanent: {args['flash']})" if op == "apply" else ""))
+        return reply
+
+    async def load(self):
+        reply = await self.ask("load")
+        if reply["ok"]:
+            await self.in_library(self.library.back_up_once, reply["config"])
+        return reply
+
+    async def in_library(self, action, *args):
+        """Run a profile action (files, downloads) without holding up the fan loop."""
+        try:
+            result = await asyncio.get_running_loop().run_in_executor(None, action, *args)
+        except (LibraryError, OSError) as e:
+            decky.logger.warning(f"profiles: {e}")
+            return {"ok": False, "error": str(e)}
+        except (AttributeError, KeyError, TypeError, ValueError) as e:
+            return {"ok": False, "error": f"unusable configuration: {e!r}"}
+        return {"ok": True, **(result or {})}
+
+    def close(self):
+        if self.helper:
+            self.helper.close()
 
 
 class Backend:
@@ -437,7 +485,7 @@ class Backend:
             "raw_pwm": read_int(os.path.join(pwm, "pwm1")) if pwm else None,
             "hwmon_path": self.hwmon,
             "hwmon_names": [(read_text(os.path.join(d, "name")) or "?") for d in hwmon_dirs()],
-            "device": {"gpd": is_gpd()},
+            "device": {"gpd": is_gpd(), "controller": BUTTONS.device_name},
             "battery": {
                 "supported": self.charger is not None,
                 "name": self.charger,
@@ -454,6 +502,7 @@ class Backend:
 
 
 BACKEND = Backend(HELPER_SOCKET)
+BUTTONS = ButtonMapping(CONTROLLER_SOCKET)
 _started = False
 
 
@@ -484,6 +533,37 @@ class Plugin:
         await BACKEND.apply_charge_limit()
         return BACKEND.charge_error is None
 
+    # ---------- button mapping ----------
+    async def load_mapping(self) -> dict:
+        return await BUTTONS.load()
+
+    async def apply_mapping(self, config: dict, permanent: bool) -> dict:
+        return await BUTTONS.ask("apply", config=config, flash=permanent)
+
+    async def reset_mapping(self) -> dict:
+        return await BUTTONS.ask("reset")
+
+    async def get_mapping_log(self) -> dict:
+        return await BUTTONS.ask("log")
+
+    async def list_profiles(self) -> dict:
+        return await BUTTONS.in_library(lambda: {"profiles": BUTTONS.library.names()})
+
+    async def save_profile(self, name: str, config: dict) -> dict:
+        return await BUTTONS.in_library(BUTTONS.library.save, name, config)
+
+    async def load_profile(self, name: str, config: dict) -> dict:
+        return await BUTTONS.in_library(BUTTONS.library.load, name, config)
+
+    async def delete_profile(self, name: str) -> dict:
+        return await BUTTONS.in_library(BUTTONS.library.delete, name)
+
+    async def list_community_profiles(self, controller_type: int) -> dict:
+        return await BUTTONS.in_library(lambda: {"profiles": BUTTONS.library.community_names(controller_type)})
+
+    async def load_community_profile(self, controller_type: int, name: str, config: dict) -> dict:
+        return await BUTTONS.in_library(BUTTONS.library.community_load, controller_type, name, config)
+
     async def _main(self):
         global _started
         if not _started:
@@ -497,6 +577,7 @@ class Plugin:
     async def _unload(self):
         if not BACKEND.stopped:
             await BACKEND.stop()
+        BUTTONS.close()
 
     async def _uninstall(self):
         await self._unload()

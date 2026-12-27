@@ -1,7 +1,7 @@
 {
   "name": "voiddeck",
-  "version": "0.6.0",
-  "description": "Fan speed presets for SteamOS handhelds (Decky Loader)",
+  "version": "0.7.0",
+  "description": "Fan speed presets and GPD button mapping for SteamOS handhelds (Decky Loader)",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
@@ -15,7 +15,7 @@
     "fan"
   ],
   "author": "voiddeck",
-  "license": "BSD-3-Clause",
+  "license": "GPL-3.0-or-later",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",
     "@decky/ui": "^4.11.0",
